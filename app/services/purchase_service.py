@@ -1,0 +1,329 @@
+from datetime import date
+
+from fastapi import HTTPException, status
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, joinedload
+
+from app.models import Category, ClassificationRule, Purchase, PurchaseItem, Store
+from app.schemas import (
+    ClassificationRuleResponse,
+    ClassificationRulesResponse,
+    ProductComparisonResponse,
+    ReceiptCreate,
+    SpendingByCategory,
+    SpendingByStore,
+    SpendingSummaryResponse,
+    StorePriceComparison,
+)
+from app.services.classifier import (
+    DEFAULT_CATEGORY_KEYWORDS,
+    classify_product,
+    normalize_text,
+)
+
+
+def _get_or_create_store(db: Session, name: str, cnpj: str | None) -> Store:
+    cleaned_name = " ".join(name.strip().split())
+    store = db.scalar(select(Store).where(func.lower(Store.name) == cleaned_name.lower()))
+    if store:
+        if cnpj and not store.cnpj:
+            store.cnpj = cnpj
+        return store
+
+    store = Store(name=cleaned_name, cnpj=cnpj)
+    db.add(store)
+    db.flush()
+    return store
+
+
+def _get_or_create_category(db: Session, name: str) -> Category:
+    cleaned_name = " ".join(name.strip().split())
+    category = db.scalar(select(Category).where(func.lower(Category.name) == cleaned_name.lower()))
+    if category:
+        return category
+
+    category = Category(name=cleaned_name)
+    db.add(category)
+    db.flush()
+    return category
+
+
+def register_purchase(db: Session, payload: ReceiptCreate, user_id: int) -> Purchase:
+    """Register a receipt with classified items and computed total."""
+    if payload.access_key:
+        existing = db.scalar(
+            select(Purchase).where(
+                Purchase.user_id == user_id,
+                Purchase.access_key == payload.access_key,
+            )
+        )
+        if existing:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Receipt with access_key '{payload.access_key}' already registered.",
+            )
+
+    store = _get_or_create_store(db, payload.store, payload.cnpj)
+    user_rules = [
+        (keyword, category_name)
+        for keyword, category_name in db.execute(
+            select(ClassificationRule.keyword, Category.name)
+            .join(ClassificationRule.category)
+            .where(ClassificationRule.user_id == user_id)
+        ).all()
+    ]
+
+    item_models: list[PurchaseItem] = []
+    purchase_total = 0.0
+
+    for item_in in payload.items:
+        category_name = item_in.category or classify_product(
+            item_in.product_name, user_rules=user_rules
+        )
+        category = _get_or_create_category(db, category_name)
+        total_price = round(item_in.quantity * item_in.unit_price, 2)
+        purchase_total += total_price
+
+        item_models.append(
+            PurchaseItem(
+                category_id=category.id,
+                product_name=item_in.product_name.strip(),
+                quantity=item_in.quantity,
+                unit_price=item_in.unit_price,
+                total_price=total_price,
+            )
+        )
+
+    purchase = Purchase(
+        user_id=user_id,
+        store_id=store.id,
+        purchase_date=payload.purchase_date,
+        access_key=payload.access_key,
+        source=payload.source,
+        total=round(purchase_total, 2),
+        items=item_models,
+    )
+    db.add(purchase)
+    db.commit()
+    return get_purchase(db, purchase.id, user_id=user_id)  # type: ignore[return-value]
+
+
+def list_purchases(db: Session, user_id: int, store: str | None = None) -> list[Purchase]:
+    """List user purchases ordered from newest to oldest."""
+    stmt = (
+        select(Purchase)
+        .options(joinedload(Purchase.store))
+        .where(Purchase.user_id == user_id)
+        .order_by(Purchase.purchase_date.desc(), Purchase.id.desc())
+    )
+    if store:
+        stmt = stmt.join(Purchase.store).where(func.lower(Store.name).contains(store.lower()))
+    return list(db.scalars(stmt).all())
+
+
+def get_purchase(db: Session, purchase_id: int, user_id: int) -> Purchase | None:
+    """Fetch a single purchase with store and items loaded."""
+    stmt = (
+        select(Purchase)
+        .options(
+            joinedload(Purchase.store),
+            joinedload(Purchase.items).joinedload(PurchaseItem.category),
+        )
+        .where(Purchase.id == purchase_id, Purchase.user_id == user_id)
+    )
+    return db.scalars(stmt).unique().first()
+
+
+def delete_purchase(db: Session, purchase_id: int, user_id: int) -> bool:
+    """Delete a user purchase and its associated items."""
+    purchase = db.scalar(
+        select(Purchase).where(Purchase.id == purchase_id, Purchase.user_id == user_id)
+    )
+    if not purchase:
+        return False
+    db.delete(purchase)
+    db.commit()
+    return True
+
+
+def get_spending_summary(
+    db: Session,
+    user_id: int,
+    start_date: date | None = None,
+    end_date: date | None = None,
+) -> SpendingSummaryResponse:
+    """Compute spending breakdown by category and by store for a user."""
+    filters = [Purchase.user_id == user_id]
+    if start_date:
+        filters.append(Purchase.purchase_date >= start_date)
+    if end_date:
+        filters.append(Purchase.purchase_date <= end_date)
+
+    grand_total = db.scalar(select(func.coalesce(func.sum(Purchase.total), 0.0)).where(*filters)) or 0.0
+    grand_total = round(float(grand_total), 2)
+
+    category_rows = db.execute(
+        select(
+            Category.name,
+            func.sum(PurchaseItem.total_price),
+            func.count(PurchaseItem.id),
+        )
+        .join(PurchaseItem.category)
+        .join(PurchaseItem.purchase)
+        .where(*filters)
+        .group_by(Category.id, Category.name)
+        .order_by(func.sum(PurchaseItem.total_price).desc())
+    ).all()
+
+    by_category = [
+        SpendingByCategory(
+            category=name,
+            total_spent=round(float(total), 2),
+            percentage=round((float(total) / grand_total) * 100, 2) if grand_total > 0 else 0.0,
+            item_count=count,
+        )
+        for name, total, count in category_rows
+    ]
+
+    store_rows = db.execute(
+        select(
+            Store.name,
+            func.sum(Purchase.total),
+            func.count(Purchase.id),
+        )
+        .join(Purchase.store)
+        .where(*filters)
+        .group_by(Store.id, Store.name)
+        .order_by(func.sum(Purchase.total).desc())
+    ).all()
+
+    by_store = [
+        SpendingByStore(
+            store=name,
+            total_spent=round(float(total), 2),
+            purchase_count=count,
+        )
+        for name, total, count in store_rows
+    ]
+
+    return SpendingSummaryResponse(
+        grand_total=grand_total,
+        by_category=by_category,
+        by_store=by_store,
+    )
+
+
+def compare_product_prices(
+    db: Session,
+    product_name: str,
+    user_id: int,
+) -> ProductComparisonResponse:
+    """Compare unit prices of a product across stores."""
+    rows = db.execute(
+        select(
+            Store.name,
+            func.avg(PurchaseItem.unit_price),
+            func.min(PurchaseItem.unit_price),
+            func.max(PurchaseItem.unit_price),
+            func.count(PurchaseItem.id),
+        )
+        .join(PurchaseItem.purchase)
+        .join(Purchase.store)
+        .where(
+            Purchase.user_id == user_id,
+            func.lower(PurchaseItem.product_name).contains(product_name.strip().lower()),
+        )
+        .group_by(Store.id, Store.name)
+        .order_by(func.avg(PurchaseItem.unit_price).asc())
+    ).all()
+
+    results = [
+        StorePriceComparison(
+            store=store_name,
+            avg_price=round(float(avg), 2),
+            min_price=round(float(min_p), 2),
+            max_price=round(float(max_p), 2),
+            occurrences=occurrences,
+        )
+        for store_name, avg, min_p, max_p, occurrences in rows
+    ]
+
+    return ProductComparisonResponse(
+        search_term=product_name,
+        cheapest_store=results[0].store if results else None,
+        results=results,
+    )
+
+
+def list_classification_rules(db: Session, user_id: int) -> ClassificationRulesResponse:
+    """Return user-defined classification rules alongside default categories."""
+    rows = db.execute(
+        select(ClassificationRule.id, ClassificationRule.keyword, Category.name)
+        .join(ClassificationRule.category)
+        .where(ClassificationRule.user_id == user_id)
+        .order_by(ClassificationRule.keyword.asc())
+    ).all()
+
+    custom = [
+        ClassificationRuleResponse(id=rule_id, keyword=keyword, category=category_name)
+        for rule_id, keyword, category_name in rows
+    ]
+    defaults = {cat: list(keywords) for cat, keywords in DEFAULT_CATEGORY_KEYWORDS.items()}
+    return ClassificationRulesResponse(custom=custom, defaults=defaults)
+
+
+def create_classification_rule(
+    db: Session,
+    user_id: int,
+    keyword: str,
+    category_name: str,
+) -> ClassificationRuleResponse:
+    """Create a custom keyword -> category classification rule for a user."""
+    normalized_keyword = normalize_text(keyword)
+    if len(normalized_keyword) < 2:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Keyword must have at least 2 valid characters.",
+        )
+
+    existing = db.scalar(
+        select(ClassificationRule).where(
+            ClassificationRule.user_id == user_id,
+            ClassificationRule.keyword == normalized_keyword,
+        )
+    )
+    if existing:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Rule for '{normalized_keyword}' already exists.",
+        )
+
+    category = _get_or_create_category(db, category_name)
+    rule = ClassificationRule(
+        user_id=user_id,
+        category_id=category.id,
+        keyword=normalized_keyword,
+    )
+    db.add(rule)
+    db.commit()
+    db.refresh(rule)
+    return ClassificationRuleResponse(
+        id=rule.id,
+        keyword=rule.keyword,
+        category=category.name,
+    )
+
+
+def delete_classification_rule(db: Session, rule_id: int, user_id: int) -> bool:
+    """Delete a user's custom classification rule."""
+    rule = db.scalar(
+        select(ClassificationRule).where(
+            ClassificationRule.id == rule_id,
+            ClassificationRule.user_id == user_id,
+        )
+    )
+    if not rule:
+        return False
+    db.delete(rule)
+    db.commit()
+    return True

@@ -1,0 +1,22 @@
+services:
+  api:
+    build: .
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=sqlite:////app/data/receipts.db
+      - SECRET_KEY=${SECRET_KEY:-dev-secret-key-alterar-em-producao}
+      - TOKEN_EXPIRACAO_SEGUNDOS=${TOKEN_EXPIRACAO_SEGUNDOS:-3600}
+    volumes:
+      - ./data:/app/data
+
+  frontend:
+    build: .
+    command: streamlit run frontend/app.py --server.port 8501 --server.address 0.0.0.0
+    ports:
+      - "8501:8501"
+    environment:
+      - API_URL=http://api:8000
+    depends_on:
+      - api
