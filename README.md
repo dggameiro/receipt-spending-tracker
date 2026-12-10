@@ -1,6 +1,6 @@
 # Receipt Spending Tracker
 
-REST API em Python (**FastAPI + SQLAlchemy + SQLite**) para leitura de notas fiscais (NFC-e), classificação automática de gastos com regras personalizáveis por usuário, monitoramento de despesas e comparação de preços entre mercados, acompanhada de uma interface em **Streamlit**.
+REST API assíncrona em Python (**FastAPI + SQLAlchemy Async + PostgreSQL/SQLite + Alembic**) para leitura de notas fiscais (NFC-e), classificação automática de gastos com regras personalizáveis por usuário, monitoramento de despesas e comparação de preços entre mercados, acompanhada de uma interface em **Streamlit**.
 
 ## Funcionalidades
 
@@ -11,10 +11,11 @@ REST API em Python (**FastAPI + SQLAlchemy + SQLite**) para leitura de notas fis
 
 ## Tecnologias
 
-- **Back-end:** Python 3.13, FastAPI, SQLAlchemy 2.0, Pydantic v2, SQLite
+- **Back-end:** Python 3.13, FastAPI (`async/await`, middlewares `CORS` e `X-Process-Time`), SQLAlchemy 2.0 Async (`aiosqlite` / `asyncpg`), Alembic, Pydantic v2
+- **Banco de Dados:** PostgreSQL 16 (Docker) e SQLite (local)
 - **Leitura de QR Code:** OpenCV (`opencv-python-headless`)
 - **Front-end:** Streamlit, HTTPX
-- **Testes & Infra:** Pytest (`TestClient` + SQLite em memória), Docker, Docker Compose
+- **Testes & Infra:** Pytest, `pytest-asyncio` (`httpx.AsyncClient` + `ASGITransport`), Docker, Docker Compose
 
 ## Estrutura do Projeto
 
@@ -63,8 +64,9 @@ REST API em Python (**FastAPI + SQLAlchemy + SQLite**) para leitura de notas fis
    ```
    *(Cole a chave gerada no campo `SECRET_KEY=` do `.env`. Nunca versione o `.env`.)*
 
-5. (Opcional) Popule o banco local com o usuário de teste (`usuario@teste.com` / senha `senha123`) e 3 notas de exemplo:
+5. Rode as migrações do Alembic e (opcional) popule o banco local com o usuário de teste (`usuario@teste.com` / senha `senha123`):
    ```bash
+   alembic upgrade head
    python -m app.seed
    ```
 
@@ -89,7 +91,7 @@ docker compose up --build --force-recreate
 
 - API (Swagger): `http://localhost:8000/docs`
 - Front-end Streamlit: `http://localhost:8501`
-- Banco SQLite persistido em `./data/receipts.db`
+- Banco **PostgreSQL 16** persistido no volume `postgres_data` (migrações aplicadas automaticamente via `alembic upgrade head`)
 
 ## Como rodar os testes
 

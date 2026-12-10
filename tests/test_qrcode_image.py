@@ -41,17 +41,27 @@ def test_decode_qrcode_image_success_and_errors():
         decode_qrcode_image(blank_png.tobytes())
 
 
-def test_import_qrcode_image_endpoint(client, auth_headers, monkeypatch):
-    def fake_get(url, follow_redirects=True, timeout=8.0):
-        assert "fazenda.pr.gov.br" in url
-        return SimpleNamespace(text=SAMPLE_PR_HTML, raise_for_status=lambda: None)
+async def test_import_qrcode_image_endpoint(client, auth_headers, monkeypatch):
+    class FakeAsyncClient:
+        def __init__(self, *args, **kwargs):
+            pass
 
-    monkeypatch.setattr("app.services.sefaz_pr_parser.httpx.get", fake_get)
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def get(self, url):
+            assert "fazenda.pr.gov.br" in url
+            return SimpleNamespace(text=SAMPLE_PR_HTML, raise_for_status=lambda: None)
+
+    monkeypatch.setattr("app.services.sefaz_pr_parser.httpx.AsyncClient", FakeAsyncClient)
 
     url = f"https://www.fazenda.pr.gov.br/nfce/qrcode?p={PR_KEY}|2|1|1|HASH123"
     png_bytes = _generate_qr_png(url)
 
-    resp = client.post(
+    resp = await client.post(
         "/receipts/import-qrcode-image",
         files={"file": ("qrcode.png", png_bytes, "image/png")},
         headers=auth_headers,
@@ -62,8 +72,7 @@ def test_import_qrcode_image_endpoint(client, auth_headers, monkeypatch):
     assert data["access_key"] == PR_KEY
     assert data["total"] == 65.47
 
-    # Non-image content-type -> 422
-    bad_type = client.post(
+    bad_type = await client.post(
         "/receipts/import-qrcode-image",
         files={"file": ("notes.txt", b"hello", "text/plain")},
         headers=auth_headers,

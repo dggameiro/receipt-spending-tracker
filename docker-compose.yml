@@ -1,15 +1,30 @@
 services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER:-tracker}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-tracker123}
+      - POSTGRES_DB=${POSTGRES_DB:-receipt_tracker}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-tracker} -d ${POSTGRES_DB:-receipt_tracker}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
   api:
     build: .
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
     ports:
       - "8000:8000"
     environment:
-      - DATABASE_URL=sqlite:////app/data/receipts.db
+      - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-tracker}:${POSTGRES_PASSWORD:-tracker123}@postgres:5432/${POSTGRES_DB:-receipt_tracker}
       - SECRET_KEY=${SECRET_KEY:-dev-secret-key-alterar-em-producao}
-      - TOKEN_EXPIRACAO_SEGUNDOS=${TOKEN_EXPIRACAO_SEGUNDOS:-3600}
-    volumes:
-      - ./data:/app/data
+      - TOKEN_EXPIRATION_SECONDS=${TOKEN_EXPIRATION_SECONDS:-3600}
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   frontend:
     build: .
@@ -20,3 +35,6 @@ services:
       - API_URL=http://api:8000
     depends_on:
       - api
+
+volumes:
+  postgres_data:

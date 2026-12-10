@@ -90,7 +90,7 @@ def extract_key_metadata(access_key: str) -> dict[str, str | date]:
 class ReceiptLookupService:
     """Modular adapter to retrieve receipt items from an access key or QR Code URL."""
 
-    def lookup(
+    async def lookup(
         self,
         access_key: str,
         qrcode_url: str | None = None,
@@ -128,7 +128,7 @@ class ReceiptLookupService:
             )
 
         if meta["state"] == "PR" and qrcode_url:
-            return fetch_nfce_pr(qrcode_url=qrcode_url, access_key=access_key)
+            return await fetch_nfce_pr(qrcode_url=qrcode_url, access_key=access_key)
 
         raise HTTPException(
             status_code=status.HTTP_501_NOT_IMPLEMENTED,

@@ -29,35 +29,33 @@ def test_jwt_valid_tampered_and_expired():
         decode_token(expired)
 
 
-def test_auth_endpoints_and_user_isolation(client):
-    assert client.get("/purchases").status_code == 401
+async def test_auth_endpoints_and_user_isolation(client):
+    assert (await client.get("/purchases")).status_code == 401
 
     user_a = {"email": "alice@teste.com", "password": "password-alice"}
     user_b = {"email": "bob@teste.com", "password": "password-bob"}
 
-    assert client.post("/auth/register", json=user_a).status_code == 201
-    assert client.post("/auth/register", json=user_a).status_code == 409
+    assert (await client.post("/auth/register", json=user_a)).status_code == 201
+    assert (await client.post("/auth/register", json=user_a)).status_code == 409
     assert (
-        client.post(
+        await client.post(
             "/auth/register", json={"email": "invalid-no-at", "password": "password-123"}
-        ).status_code
-        == 422
-    )
-    assert client.post("/auth/register", json=user_b).status_code == 201
+        )
+    ).status_code == 422
+    assert (await client.post("/auth/register", json=user_b)).status_code == 201
 
     assert (
-        client.post(
+        await client.post(
             "/auth/login", json={"email": "alice@teste.com", "password": "wrong-password"}
-        ).status_code
-        == 401
-    )
+        )
+    ).status_code == 401
 
-    token_a = client.post("/auth/login", json=user_a).json()["access_token"]
-    token_b = client.post("/auth/login", json=user_b).json()["access_token"]
+    token_a = (await client.post("/auth/login", json=user_a)).json()["access_token"]
+    token_b = (await client.post("/auth/login", json=user_b)).json()["access_token"]
     headers_a = {"Authorization": f"Bearer {token_a}"}
     headers_b = {"Authorization": f"Bearer {token_b}"}
 
-    created = client.post(
+    created = await client.post(
         "/receipts",
         json={
             "store": "Mercado Alice",
@@ -69,56 +67,50 @@ def test_auth_endpoints_and_user_isolation(client):
     assert created.status_code == 201
     purchase_id = created.json()["id"]
 
-    # Bob cannot list, view, or delete Alice's purchase
-    assert client.get("/purchases", headers=headers_b).json() == []
-    assert client.get(f"/purchases/{purchase_id}", headers=headers_b).status_code == 404
-    assert client.delete(f"/purchases/{purchase_id}", headers=headers_b).status_code == 404
+    assert (await client.get("/purchases", headers=headers_b)).json() == []
+    assert (await client.get(f"/purchases/{purchase_id}", headers=headers_b)).status_code == 404
+    assert (await client.delete(f"/purchases/{purchase_id}", headers=headers_b)).status_code == 404
 
 
-def test_change_password(client, auth_headers):
+async def test_change_password(client, auth_headers):
     assert (
-        client.post(
+        await client.post(
             "/auth/change-password",
             json={"current_password": "senha-segura-123", "new_password": "new-password-456"},
-        ).status_code
-        == 401
-    )
+        )
+    ).status_code == 401
 
     assert (
-        client.post(
+        await client.post(
             "/auth/change-password",
             json={"current_password": "wrong", "new_password": "new-password-456"},
             headers=auth_headers,
-        ).status_code
-        == 401
-    )
+        )
+    ).status_code == 401
 
     assert (
-        client.post(
+        await client.post(
             "/auth/change-password",
             json={"current_password": "senha-segura-123", "new_password": "senha-segura-123"},
             headers=auth_headers,
-        ).status_code
-        == 400
-    )
+        )
+    ).status_code == 400
 
-    resp = client.post(
+    resp = await client.post(
         "/auth/change-password",
         json={"current_password": "senha-segura-123", "new_password": "new-password-456"},
         headers=auth_headers,
     )
     assert resp.status_code == 200
     assert (
-        client.post(
+        await client.post(
             "/auth/login",
             json={"email": "usuario@teste.com", "password": "senha-segura-123"},
-        ).status_code
-        == 401
-    )
+        )
+    ).status_code == 401
     assert (
-        client.post(
+        await client.post(
             "/auth/login",
             json={"email": "usuario@teste.com", "password": "new-password-456"},
-        ).status_code
-        == 200
-    )
+        )
+    ).status_code == 200

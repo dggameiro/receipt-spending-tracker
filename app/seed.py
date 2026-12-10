@@ -1,10 +1,11 @@
+import asyncio
 import os
 from datetime import date
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.database import SessionLocal, init_db
+from app.database import AsyncSessionLocal, init_db
 from app.models import Purchase, User
 from app.schemas import ItemCreate, ReceiptCreate
 from app.services.auth_service import register_user
@@ -58,35 +59,39 @@ def _sample_receipts() -> list[ReceiptCreate]:
     ]
 
 
-def seed_database(db: Session) -> dict[str, int | str]:
+async def seed_database(db: AsyncSession) -> dict[str, int | str]:
     """Populate the database with the test user and sample purchases idempotently."""
-    user = db.scalar(select(User).where(User.email == SEED_EMAIL))
+    user = await db.scalar(select(User).where(User.email == SEED_EMAIL))
     if not user:
-        user = register_user(db, email=SEED_EMAIL, password=SEED_PASSWORD)
+        user = await register_user(db, email=SEED_EMAIL, password=SEED_PASSWORD)
 
     created_count = 0
     for receipt in _sample_receipts():
-        existing = db.scalar(
+        existing = await db.scalar(
             select(Purchase).where(
                 Purchase.user_id == user.id,
                 Purchase.access_key == receipt.access_key,
             )
         )
         if not existing:
-            register_purchase(db, receipt, user_id=user.id)
+            await register_purchase(db, receipt, user_id=user.id)
             created_count += 1
 
     return {"email": user.email, "created_count": created_count}
 
 
-def main() -> None:
-    init_db()
-    with SessionLocal() as db:
-        result = seed_database(db)
+async def _async_main() -> None:
+    await init_db()
+    async with AsyncSessionLocal() as db:
+        result = await seed_database(db)
     print(
         f"Seed finished for {result['email']} "
         f"({result['created_count']} new receipts inserted)."
     )
+
+
+def main() -> None:
+    asyncio.run(_async_main())
 
 
 if __name__ == "__main__":

@@ -1,10 +1,11 @@
-def test_health_check(client):
-    resp = client.get("/health")
+async def test_health_check(client):
+    resp = await client.get("/health")
     assert resp.status_code == 200
     assert resp.json() == {"status": "ok"}
+    assert "x-process-time" in resp.headers
 
 
-def test_create_receipt_and_classify_spending(client, auth_headers):
+async def test_create_receipt_and_classify_spending(client, auth_headers):
     payload = {
         "store": "Supermercado Alfa",
         "cnpj": "11.111.111/0001-11",
@@ -17,7 +18,7 @@ def test_create_receipt_and_classify_spending(client, auth_headers):
         ],
     }
 
-    resp = client.post("/receipts", json=payload, headers=auth_headers)
+    resp = await client.post("/receipts", json=payload, headers=auth_headers)
     assert resp.status_code == 201
     data = resp.json()
     assert data["store"] == "Supermercado Alfa"
@@ -25,12 +26,11 @@ def test_create_receipt_and_classify_spending(client, auth_headers):
     assert data["items"][0]["category"] == "Mercearia"
     assert data["items"][1]["category"] == "Limpeza"
 
-    # Duplicate access_key for the same user -> 409
-    dup = client.post("/receipts", json=payload, headers=auth_headers)
+    dup = await client.post("/receipts", json=payload, headers=auth_headers)
     assert dup.status_code == 409
 
 
-def test_import_receipt_text_and_validation_errors(client, auth_headers):
+async def test_import_receipt_text_and_validation_errors(client, auth_headers):
     text = """
     MERCADO: Mercado Beta
     DATA: 2026-12-05
@@ -38,7 +38,7 @@ def test_import_receipt_text_and_validation_errors(client, auth_headers):
     Leite Integral | 4 | 5.00
     Pão Francês | 2 | 4.50
     """
-    resp = client.post(
+    resp = await client.post(
         "/receipts/import-text",
         json={"text": text, "source": "cpf"},
         headers=auth_headers,
@@ -49,14 +49,14 @@ def test_import_receipt_text_and_validation_errors(client, auth_headers):
     assert data["total"] == 29.0
     assert [i["category"] for i in data["items"]] == ["Laticínios", "Padaria"]
 
-    invalid = client.post(
+    invalid = await client.post(
         "/receipts/import-text",
         json={"text": "unstructured text"},
         headers=auth_headers,
     )
     assert invalid.status_code == 422
 
-    too_large = client.post(
+    too_large = await client.post(
         "/receipts/import-text",
         json={"text": "a" * 20001},
         headers=auth_headers,
@@ -64,8 +64,8 @@ def test_import_receipt_text_and_validation_errors(client, auth_headers):
     assert too_large.status_code == 422
 
 
-def test_spending_summary_and_price_comparison(client, auth_headers):
-    client.post(
+async def test_spending_summary_and_price_comparison(client, auth_headers):
+    await client.post(
         "/receipts",
         json={
             "store": "Mercado Caro",
@@ -77,7 +77,7 @@ def test_spending_summary_and_price_comparison(client, auth_headers):
         },
         headers=auth_headers,
     )
-    client.post(
+    await client.post(
         "/receipts",
         json={
             "store": "Mercado Barato",
@@ -89,22 +89,24 @@ def test_spending_summary_and_price_comparison(client, auth_headers):
         headers=auth_headers,
     )
 
-    summary = client.get("/spending/summary", headers=auth_headers).json()
+    summary_resp = await client.get("/spending/summary", headers=auth_headers)
+    summary = summary_resp.json()
     assert summary["grand_total"] == 64.0
     assert summary["by_category"][0]["category"] == "Mercearia"
     assert summary["by_category"][0]["total_spent"] == 52.0
     assert len(summary["by_store"]) == 2
 
-    comparison = client.get(
+    comp_resp = await client.get(
         "/products/comparison", params={"name": "Arroz"}, headers=auth_headers
-    ).json()
+    )
+    comparison = comp_resp.json()
     assert comparison["cheapest_store"] == "Mercado Barato"
     assert comparison["results"][0]["avg_price"] == 22.0
     assert comparison["results"][1]["avg_price"] == 30.0
 
 
-def test_get_and_delete_purchase(client, auth_headers):
-    created = client.post(
+async def test_get_and_delete_purchase(client, auth_headers):
+    created_resp = await client.post(
         "/receipts",
         json={
             "store": "Mercado Teste",
@@ -112,10 +114,10 @@ def test_get_and_delete_purchase(client, auth_headers):
             "items": [{"product_name": "Café", "quantity": 1, "unit_price": 15.0}],
         },
         headers=auth_headers,
-    ).json()
-    purchase_id = created["id"]
+    )
+    purchase_id = created_resp.json()["id"]
 
-    assert client.get(f"/purchases/{purchase_id}", headers=auth_headers).status_code == 200
-    assert client.delete(f"/purchases/{purchase_id}", headers=auth_headers).status_code == 204
-    assert client.get(f"/purchases/{purchase_id}", headers=auth_headers).status_code == 404
-    assert client.delete(f"/purchases/{purchase_id}", headers=auth_headers).status_code == 404
+    assert (await client.get(f"/purchases/{purchase_id}", headers=auth_headers)).status_code == 200
+    assert (await client.delete(f"/purchases/{purchase_id}", headers=auth_headers)).status_code == 204
+    assert (await client.get(f"/purchases/{purchase_id}", headers=auth_headers)).status_code == 404
+    assert (await client.delete(f"/purchases/{purchase_id}", headers=auth_headers)).status_code == 404

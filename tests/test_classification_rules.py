@@ -13,13 +13,13 @@ def test_classifier_prioritizes_user_and_more_specific_rules():
     assert classify_product("Leite Integral 1L", user_rules=rules) == "Laticínios"
 
 
-def test_classification_rules_crud_and_purchase_usage(client, auth_headers):
-    initial = client.get("/classification-rules", headers=auth_headers)
+async def test_classification_rules_crud_and_purchase_usage(client, auth_headers):
+    initial = await client.get("/classification-rules", headers=auth_headers)
     assert initial.status_code == 200
     assert initial.json()["custom"] == []
     assert "Mercearia" in initial.json()["defaults"]
 
-    created = client.post(
+    created = await client.post(
         "/classification-rules",
         json={"keyword": "Ração", "category": "Pet"},
         headers=auth_headers,
@@ -29,15 +29,14 @@ def test_classification_rules_crud_and_purchase_usage(client, auth_headers):
     assert created.json()["keyword"] == "racao"
 
     assert (
-        client.post(
+        await client.post(
             "/classification-rules",
             json={"keyword": "racao", "category": "Pet"},
             headers=auth_headers,
-        ).status_code
-        == 409
-    )
+        )
+    ).status_code == 409
 
-    receipt = client.post(
+    receipt = await client.post(
         "/receipts",
         json={
             "store": "Petz",
@@ -50,10 +49,14 @@ def test_classification_rules_crud_and_purchase_usage(client, auth_headers):
     assert receipt.json()["items"][0]["category"] == "Pet"
 
     other_user = {"email": "outro@teste.com", "password": "password-other-123"}
-    client.post("/auth/register", json=other_user)
-    other_token = client.post("/auth/login", json=other_user).json()["access_token"]
+    await client.post("/auth/register", json=other_user)
+    other_token = (await client.post("/auth/login", json=other_user)).json()["access_token"]
     other_headers = {"Authorization": f"Bearer {other_token}"}
-    assert client.get("/classification-rules", headers=other_headers).json()["custom"] == []
+    assert (await client.get("/classification-rules", headers=other_headers)).json()["custom"] == []
 
-    assert client.delete(f"/classification-rules/{rule_id}", headers=auth_headers).status_code == 204
-    assert client.delete(f"/classification-rules/{rule_id}", headers=auth_headers).status_code == 404
+    assert (
+        await client.delete(f"/classification-rules/{rule_id}", headers=auth_headers)
+    ).status_code == 204
+    assert (
+        await client.delete(f"/classification-rules/{rule_id}", headers=auth_headers)
+    ).status_code == 404

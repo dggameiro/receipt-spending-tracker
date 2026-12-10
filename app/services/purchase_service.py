@@ -2,7 +2,8 @@ from datetime import date
 
 from fastapi import HTTPException, status
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import joinedload
 
 from app.models import Category, ClassificationRule, Purchase, PurchaseItem, Store
 from app.schemas import (
@@ -22,9 +23,9 @@ from app.services.classifier import (
 )
 
 
-def _get_or_create_store(db: Session, name: str, cnpj: str | None) -> Store:
+async def _get_or_create_store(db: AsyncSession, name: str, cnpj: str | None) -> Store:
     cleaned_name = " ".join(name.strip().split())
-    store = db.scalar(select(Store).where(func.lower(Store.name) == cleaned_name.lower()))
+    store = await db.scalar(select(Store).where(func.lower(Store.name) == cleaned_name.lower()))
     if store:
         if cnpj and not store.cnpj:
             store.cnpj = cnpj
@@ -32,26 +33,32 @@ def _get_or_create_store(db: Session, name: str, cnpj: str | None) -> Store:
 
     store = Store(name=cleaned_name, cnpj=cnpj)
     db.add(store)
-    db.flush()
+    await db.flush()
     return store
 
 
-def _get_or_create_category(db: Session, name: str) -> Category:
+async def _get_or_create_category(db: AsyncSession, name: str) -> Category:
     cleaned_name = " ".join(name.strip().split())
-    category = db.scalar(select(Category).where(func.lower(Category.name) == cleaned_name.lower()))
+    category = await db.scalar(
+        select(Category).where(func.lower(Category.name) == cleaned_name.lower())
+    )
     if category:
         return category
 
     category = Category(name=cleaned_name)
     db.add(category)
-    db.flush()
+    await db.flush()
     return category
 
 
-def register_purchase(db: Session, payload: ReceiptCreate, user_id: int) -> Purchase:
+async def register_purchase(
+    db: AsyncSession,
+    payload: ReceiptCreate,
+    user_id: int,
+) -> Purchase:
     """Register a receipt with classified items and computed total."""
     if payload.access_key:
-        existing = db.scalar(
+        existing = await db.scalar(
             select(Purchase).where(
                 Purchase.user_id == user_id,
                 Purchase.access_key == payload.access_key,
@@ -63,15 +70,13 @@ def register_purchase(db: Session, payload: ReceiptCreate, user_id: int) -> Purc
                 detail=f"Receipt with access_key '{payload.access_key}' already registered.",
             )
 
-    store = _get_or_create_store(db, payload.store, payload.cnpj)
-    user_rules = [
-        (keyword, category_name)
-        for keyword, category_name in db.execute(
-            select(ClassificationRule.keyword, Category.name)
-            .join(ClassificationRule.category)
-            .where(ClassificationRule.user_id == user_id)
-        ).all()
-    ]
+    store = await _get_or_create_store(db, payload.store, payload.cnpj)
+    rules_result = await db.execute(
+        select(ClassificationRule.keyword, Category.name)
+        .join(ClassificationRule.category)
+        .where(ClassificationRule.user_id == user_id)
+    )
+    user_rules = [(keyword, category_name) for keyword, category_name in rules_result.all()]
 
     item_models: list[PurchaseItem] = []
     purchase_total = 0.0
@@ -80,7 +85,7 @@ def register_purchase(db: Session, payload: ReceiptCreate, user_id: int) -> Purc
         category_name = item_in.category or classify_product(
             item_in.product_name, user_rules=user_rules
         )
-        category = _get_or_create_category(db, category_name)
+        category = await _get_or_create_category(db, category_name)
         total_price = round(item_in.quantity * item_in.unit_price, 2)
         purchase_total += total_price
 
@@ -104,11 +109,15 @@ def register_purchase(db: Session, payload: ReceiptCreate, user_id: int) -> Purc
         items=item_models,
     )
     db.add(purchase)
-    db.commit()
-    return get_purchase(db, purchase.id, user_id=user_id)  # type: ignore[return-value]
+    await db.commit()
+    return await get_purchase(db, purchase.id, user_id=user_id)  # type: ignore[return-value]
 
 
-def list_purchases(db: Session, user_id: int, store: str | None = None) -> list[Purchase]:
+async def list_purchases(
+    db: AsyncSession,
+    user_id: int,
+    store: str | None = None,
+) -> list[Purchase]:
     """List user purchases ordered from newest to oldest."""
     stmt = (
         select(Purchase)
@@ -118,10 +127,11 @@ def list_purchases(db: Session, user_id: int, store: str | None = None) -> list[
     )
     if store:
         stmt = stmt.join(Purchase.store).where(func.lower(Store.name).contains(store.lower()))
-    return list(db.scalars(stmt).all())
+    result = await db.scalars(stmt)
+    return list(result.all())
 
 
-def get_purchase(db: Session, purchase_id: int, user_id: int) -> Purchase | None:
+async def get_purchase(db: AsyncSession, purchase_id: int, user_id: int) -> Purchase | None:
     """Fetch a single purchase with store and items loaded."""
     stmt = (
         select(Purchase)
@@ -131,23 +141,24 @@ def get_purchase(db: Session, purchase_id: int, user_id: int) -> Purchase | None
         )
         .where(Purchase.id == purchase_id, Purchase.user_id == user_id)
     )
-    return db.scalars(stmt).unique().first()
+    result = await db.scalars(stmt)
+    return result.unique().first()
 
 
-def delete_purchase(db: Session, purchase_id: int, user_id: int) -> bool:
+async def delete_purchase(db: AsyncSession, purchase_id: int, user_id: int) -> bool:
     """Delete a user purchase and its associated items."""
-    purchase = db.scalar(
+    purchase = await db.scalar(
         select(Purchase).where(Purchase.id == purchase_id, Purchase.user_id == user_id)
     )
     if not purchase:
         return False
-    db.delete(purchase)
-    db.commit()
+    await db.delete(purchase)
+    await db.commit()
     return True
 
 
-def get_spending_summary(
-    db: Session,
+async def get_spending_summary(
+    db: AsyncSession,
     user_id: int,
     start_date: date | None = None,
     end_date: date | None = None,
@@ -159,10 +170,13 @@ def get_spending_summary(
     if end_date:
         filters.append(Purchase.purchase_date <= end_date)
 
-    grand_total = db.scalar(select(func.coalesce(func.sum(Purchase.total), 0.0)).where(*filters)) or 0.0
+    grand_total = (
+        await db.scalar(select(func.coalesce(func.sum(Purchase.total), 0.0)).where(*filters))
+        or 0.0
+    )
     grand_total = round(float(grand_total), 2)
 
-    category_rows = db.execute(
+    category_result = await db.execute(
         select(
             Category.name,
             func.sum(PurchaseItem.total_price),
@@ -173,7 +187,7 @@ def get_spending_summary(
         .where(*filters)
         .group_by(Category.id, Category.name)
         .order_by(func.sum(PurchaseItem.total_price).desc())
-    ).all()
+    )
 
     by_category = [
         SpendingByCategory(
@@ -182,10 +196,10 @@ def get_spending_summary(
             percentage=round((float(total) / grand_total) * 100, 2) if grand_total > 0 else 0.0,
             item_count=count,
         )
-        for name, total, count in category_rows
+        for name, total, count in category_result.all()
     ]
 
-    store_rows = db.execute(
+    store_result = await db.execute(
         select(
             Store.name,
             func.sum(Purchase.total),
@@ -195,7 +209,7 @@ def get_spending_summary(
         .where(*filters)
         .group_by(Store.id, Store.name)
         .order_by(func.sum(Purchase.total).desc())
-    ).all()
+    )
 
     by_store = [
         SpendingByStore(
@@ -203,7 +217,7 @@ def get_spending_summary(
             total_spent=round(float(total), 2),
             purchase_count=count,
         )
-        for name, total, count in store_rows
+        for name, total, count in store_result.all()
     ]
 
     return SpendingSummaryResponse(
@@ -213,13 +227,13 @@ def get_spending_summary(
     )
 
 
-def compare_product_prices(
-    db: Session,
+async def compare_product_prices(
+    db: AsyncSession,
     product_name: str,
     user_id: int,
 ) -> ProductComparisonResponse:
     """Compare unit prices of a product across stores."""
-    rows = db.execute(
+    result = await db.execute(
         select(
             Store.name,
             func.avg(PurchaseItem.unit_price),
@@ -235,7 +249,7 @@ def compare_product_prices(
         )
         .group_by(Store.id, Store.name)
         .order_by(func.avg(PurchaseItem.unit_price).asc())
-    ).all()
+    )
 
     results = [
         StorePriceComparison(
@@ -245,7 +259,7 @@ def compare_product_prices(
             max_price=round(float(max_p), 2),
             occurrences=occurrences,
         )
-        for store_name, avg, min_p, max_p, occurrences in rows
+        for store_name, avg, min_p, max_p, occurrences in result.all()
     ]
 
     return ProductComparisonResponse(
@@ -255,25 +269,28 @@ def compare_product_prices(
     )
 
 
-def list_classification_rules(db: Session, user_id: int) -> ClassificationRulesResponse:
+async def list_classification_rules(
+    db: AsyncSession,
+    user_id: int,
+) -> ClassificationRulesResponse:
     """Return user-defined classification rules alongside default categories."""
-    rows = db.execute(
+    result = await db.execute(
         select(ClassificationRule.id, ClassificationRule.keyword, Category.name)
         .join(ClassificationRule.category)
         .where(ClassificationRule.user_id == user_id)
         .order_by(ClassificationRule.keyword.asc())
-    ).all()
+    )
 
     custom = [
         ClassificationRuleResponse(id=rule_id, keyword=keyword, category=category_name)
-        for rule_id, keyword, category_name in rows
+        for rule_id, keyword, category_name in result.all()
     ]
     defaults = {cat: list(keywords) for cat, keywords in DEFAULT_CATEGORY_KEYWORDS.items()}
     return ClassificationRulesResponse(custom=custom, defaults=defaults)
 
 
-def create_classification_rule(
-    db: Session,
+async def create_classification_rule(
+    db: AsyncSession,
     user_id: int,
     keyword: str,
     category_name: str,
@@ -286,7 +303,7 @@ def create_classification_rule(
             detail="Keyword must have at least 2 valid characters.",
         )
 
-    existing = db.scalar(
+    existing = await db.scalar(
         select(ClassificationRule).where(
             ClassificationRule.user_id == user_id,
             ClassificationRule.keyword == normalized_keyword,
@@ -298,15 +315,15 @@ def create_classification_rule(
             detail=f"Rule for '{normalized_keyword}' already exists.",
         )
 
-    category = _get_or_create_category(db, category_name)
+    category = await _get_or_create_category(db, category_name)
     rule = ClassificationRule(
         user_id=user_id,
         category_id=category.id,
         keyword=normalized_keyword,
     )
     db.add(rule)
-    db.commit()
-    db.refresh(rule)
+    await db.commit()
+    await db.refresh(rule)
     return ClassificationRuleResponse(
         id=rule.id,
         keyword=rule.keyword,
@@ -314,9 +331,9 @@ def create_classification_rule(
     )
 
 
-def delete_classification_rule(db: Session, rule_id: int, user_id: int) -> bool:
+async def delete_classification_rule(db: AsyncSession, rule_id: int, user_id: int) -> bool:
     """Delete a user's custom classification rule."""
-    rule = db.scalar(
+    rule = await db.scalar(
         select(ClassificationRule).where(
             ClassificationRule.id == rule_id,
             ClassificationRule.user_id == user_id,
@@ -324,6 +341,6 @@ def delete_classification_rule(db: Session, rule_id: int, user_id: int) -> bool:
     )
     if not rule:
         return False
-    db.delete(rule)
-    db.commit()
+    await db.delete(rule)
+    await db.commit()
     return True

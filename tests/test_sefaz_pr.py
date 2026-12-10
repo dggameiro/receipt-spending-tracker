@@ -83,14 +83,24 @@ def test_parse_nfce_pr_html_detects_captcha():
     assert exc.value.status_code == 503
 
 
-def test_import_pr_qrcode_via_api(client, auth_headers, monkeypatch):
-    def fake_get(url, follow_redirects=True, timeout=8.0):
-        assert "fazenda.pr.gov.br" in url
-        return SimpleNamespace(text=SAMPLE_PR_HTML, raise_for_status=lambda: None)
+async def test_import_pr_qrcode_via_api(client, auth_headers, monkeypatch):
+    class FakeAsyncClient:
+        def __init__(self, *args, **kwargs):
+            pass
 
-    monkeypatch.setattr("app.services.sefaz_pr_parser.httpx.get", fake_get)
+        async def __aenter__(self):
+            return self
 
-    resp = client.post(
+        async def __aexit__(self, *args):
+            return None
+
+        async def get(self, url):
+            assert "fazenda.pr.gov.br" in url
+            return SimpleNamespace(text=SAMPLE_PR_HTML, raise_for_status=lambda: None)
+
+    monkeypatch.setattr("app.services.sefaz_pr_parser.httpx.AsyncClient", FakeAsyncClient)
+
+    resp = await client.post(
         "/receipts/import-key",
         json={"key_or_url": f"https://www.fazenda.pr.gov.br/nfce/qrcode?p={PR_KEY}|2|1|1|HASH"},
         headers=auth_headers,

@@ -38,8 +38,8 @@ def test_extract_key_metadata():
     assert meta["model"] == "NFC-e"
 
 
-def test_import_receipt_by_key_api(client, auth_headers):
-    resp_501 = client.post(
+async def test_import_receipt_by_key_api(client, auth_headers):
+    resp_501 = await client.post(
         "/receipts/import-key",
         json={"key_or_url": VALID_KEY},
         headers=auth_headers,
@@ -47,14 +47,14 @@ def test_import_receipt_by_key_api(client, auth_headers):
     assert resp_501.status_code == 501
 
     bad_dv_key = KEY_BASE + ("0" if VALID_KEY[-1] != "0" else "1")
-    resp_422 = client.post(
+    resp_422 = await client.post(
         "/receipts/import-key",
         json={"key_or_url": bad_dv_key, "simulate": True},
         headers=auth_headers,
     )
     assert resp_422.status_code == 422
 
-    resp_201 = client.post(
+    resp_201 = await client.post(
         "/receipts/import-key",
         json={
             "key_or_url": f"https://www.nfce.fazenda.sp.gov.br/qrcode?p={VALID_KEY}|2|1|1|XYZ",

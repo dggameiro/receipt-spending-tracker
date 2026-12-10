@@ -145,12 +145,13 @@ def parse_nfce_pr_html(html: str, access_key: str) -> ReceiptCreate:
     )
 
 
-def fetch_nfce_pr(qrcode_url: str, access_key: str, timeout: float = 8.0) -> ReceiptCreate:
+async def fetch_nfce_pr(qrcode_url: str, access_key: str, timeout: float = 8.0) -> ReceiptCreate:
     """Fetch public Fazenda-PR NFC-e page by QR Code URL and parse it into ReceiptCreate."""
     safe_url = validate_sefaz_pr_url(qrcode_url)
     try:
-        response = httpx.get(safe_url, follow_redirects=True, timeout=timeout)
-        response.raise_for_status()
+        async with httpx.AsyncClient(follow_redirects=True, timeout=timeout) as client:
+            response = await client.get(safe_url)
+            response.raise_for_status()
     except httpx.HTTPError as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,

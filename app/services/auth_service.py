@@ -8,7 +8,7 @@ import time
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.models import User
@@ -100,10 +100,10 @@ def decode_token(token: str) -> dict:
     return payload
 
 
-def register_user(db: Session, email: str, password: str) -> User:
+async def register_user(db: AsyncSession, email: str, password: str) -> User:
     """Create a new user ensuring email uniqueness."""
     normalized_email = email.strip().lower()
-    existing = db.scalar(select(User).where(User.email == normalized_email))
+    existing = await db.scalar(select(User).where(User.email == normalized_email))
     if existing:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -112,15 +112,15 @@ def register_user(db: Session, email: str, password: str) -> User:
 
     user = User(email=normalized_email, password_hash=hash_password(password))
     db.add(user)
-    db.commit()
-    db.refresh(user)
+    await db.commit()
+    await db.refresh(user)
     return user
 
 
-def authenticate_user(db: Session, email: str, password: str) -> User:
+async def authenticate_user(db: AsyncSession, email: str, password: str) -> User:
     """Validate login credentials and return the user."""
     normalized_email = email.strip().lower()
-    user = db.scalar(select(User).where(User.email == normalized_email))
+    user = await db.scalar(select(User).where(User.email == normalized_email))
     if not user or not verify_password(password, user.password_hash):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -129,7 +129,12 @@ def authenticate_user(db: Session, email: str, password: str) -> User:
     return user
 
 
-def change_password(db: Session, user: User, current_password: str, new_password: str) -> None:
+async def change_password(
+    db: AsyncSession,
+    user: User,
+    current_password: str,
+    new_password: str,
+) -> None:
     """Update the authenticated user's password after verifying the current one."""
     if not verify_password(current_password, user.password_hash):
         raise HTTPException(
@@ -143,12 +148,12 @@ def change_password(db: Session, user: User, current_password: str, new_password
         )
     user.password_hash = hash_password(new_password)
     db.add(user)
-    db.commit()
+    await db.commit()
 
 
-def get_current_user(
+async def get_current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
-    db: Session = Depends(get_db),
+    db: AsyncSession = Depends(get_db),
 ) -> User:
     """FastAPI dependency requiring a valid Bearer token and returning the user."""
     if not credentials or credentials.scheme.lower() != "bearer":
@@ -166,7 +171,7 @@ def get_current_user(
             detail="Invalid or expired token.",
         ) from exc
 
-    user = db.get(User, user_id)
+    user = await db.get(User, user_id)
     if not user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
