@@ -114,3 +114,18 @@ async def test_change_password(client, auth_headers):
             json={"email": "usuario@teste.com", "password": "new-password-456"},
         )
     ).status_code == 200
+
+
+async def test_auth_rate_limiting(client):
+    for i in range(5):
+        resp = await client.post(
+            "/auth/register",
+            json={"email": f"rate{i}@teste.com", "password": "password-123"},
+        )
+        assert resp.status_code == 201
+
+    blocked = await client.post(
+        "/auth/register",
+        json={"email": "rate5@teste.com", "password": "password-123"},
+    )
+    assert blocked.status_code == 429

@@ -5,7 +5,12 @@ import pytest
 from fastapi import HTTPException
 
 from app.services.receipt_key_service import calculate_nf_check_digit
-from app.services.sefaz_pr_parser import parse_nfce_pr_html, validate_sefaz_pr_url
+from app.services.sefaz_pr_parser import (
+    SUPPORTED_SEFAZ_STATES,
+    parse_nfce_pr_html,
+    validate_sefaz_pr_url,
+    validate_sefaz_url,
+)
 
 PR_KEY_BASE = "4126121234567800019065001000001234100001234"
 PR_KEY = PR_KEY_BASE + calculate_nf_check_digit(PR_KEY_BASE)
@@ -53,6 +58,20 @@ def test_validate_sefaz_pr_url_prevents_ssrf():
 
     with pytest.raises(ValueError, match="not allowed"):
         validate_sefaz_pr_url(f"https://malicious.example.com/nfce?p={PR_KEY}")
+
+    # Multi-state allowlist check (all 27 UFs)
+    assert len(SUPPORTED_SEFAZ_STATES) == 27
+    assert "nfce.fazenda.sp.gov.br" in validate_sefaz_url(
+        "https://www.nfce.fazenda.sp.gov.br/qrcode?p=123", state="SP"
+    )
+    assert "sefaz.rs.gov.br" in validate_sefaz_url(
+        "https://www.sefaz.rs.gov.br/NFCE/NFCE-COM.aspx?p=123", state="RS"
+    )
+    assert "fazenda.rj.gov.br" in validate_sefaz_url(
+        "https://consultadfe.fazenda.rj.gov.br/consultaNFCe/QRCode?p=123", state="RJ"
+    )
+    with pytest.raises(ValueError, match="not allowed"):
+        validate_sefaz_url("https://www.fazenda.pr.gov.br/nfce/qrcode?p=123", state="SP")
 
 
 def test_parse_nfce_pr_html_success():

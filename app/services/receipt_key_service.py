@@ -5,7 +5,7 @@ from urllib.parse import parse_qs, urlparse
 from fastapi import HTTPException, status
 
 from app.schemas import ItemCreate, ReceiptCreate
-from app.services.sefaz_pr_parser import fetch_nfce_pr
+from app.services.sefaz_pr_parser import SUPPORTED_SEFAZ_STATES, fetch_nfce
 
 _STATE_CODES = {
     "11": "RO", "12": "AC", "13": "AM", "14": "RR", "15": "PA", "16": "AP", "17": "TO",
@@ -127,14 +127,17 @@ class ReceiptLookupService:
                 ],
             )
 
-        if meta["state"] == "PR" and qrcode_url:
-            return await fetch_nfce_pr(qrcode_url=qrcode_url, access_key=access_key)
+        state = str(meta["state"])
+        if state in SUPPORTED_SEFAZ_STATES and qrcode_url:
+            return await fetch_nfce(qrcode_url=qrcode_url, access_key=access_key, state=state)
 
+        supported_list = ", ".join(sorted(SUPPORTED_SEFAZ_STATES))
         raise HTTPException(
             status_code=status.HTTP_501_NOT_IMPLEMENTED,
             detail=(
-                f"Automatic lookup for state '{meta['state']}' is not configured yet "
-                "(for PR, provide the full QR Code URL; otherwise pass 'items' or 'simulate=true')."
+                f"Automatic lookup for state '{state}' is not configured yet "
+                f"(supported states with QR Code URL: {supported_list}; "
+                "otherwise pass 'items' or 'simulate=true')."
             ),
         )
 

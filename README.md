@@ -28,7 +28,8 @@ REST API assíncrona em Python (**FastAPI + SQLAlchemy Async + PostgreSQL/SQLite
 - `app/services/receipt_parser.py` — Parser de texto de nota fiscal para formato estruturado.
 - `app/services/receipt_key_service.py` — Validação de chave de acesso (44 dígitos + módulo 11) e QR Code NFC-e.
 - `app/services/qrcode_service.py` — Decodificação de QR Code a partir de imagem/foto via OpenCV.
-- `app/services/sefaz_pr_parser.py` — Conector e parser HTML para NFC-e do Paraná (`fazenda.pr.gov.br`) com proteção SSRF.
+- `app/services/sefaz_pr_parser.py` — Conector e parser HTML para NFC-e (todas as 27 UFs brasileiras) com proteção SSRF por estado.
+- `app/services/rate_limiter.py` — Rate limiting em janela deslizante para rotas sensíveis (`/auth/*`, upload de QR Code).
 - `app/services/purchase_service.py` — Regras de negócio, persistência, resumo de gastos, comparação de preços e regras de classificação.
 - `app/routes/auth.py` — Endpoints de cadastro, login e alteração de senha.
 - `app/routes/purchases.py` — Endpoints protegidos de notas, compras, resumo e comparação.
@@ -104,9 +105,10 @@ pytest -v
 - `POST /auth/register`, `POST /auth/login` e `POST /auth/change-password` — Cadastro, autenticação JWT e troca de senha.
 - `POST /receipts` — Cadastra nota fiscal estruturada e classifica os itens.
 - `POST /receipts/import-text` — Faz parsing de nota em texto bruto, classifica e salva.
-- `POST /receipts/import-key` — Valida chave de acesso / URL de QR Code NFC-e (com consulta automática para PR) e salva.
+- `POST /receipts/import-key` — Valida chave de acesso / URL de QR Code NFC-e (com consulta automática para as 27 UFs) e salva.
 - `POST /receipts/import-qrcode-image` — Decodifica imagem/foto do QR Code da NFC-e, consulta a SEFAZ e salva.
-- `GET /purchases`, `GET /purchases/{id}`, `DELETE /purchases/{id}` — Lista, detalha e remove compras.
+- `GET /purchases`, `GET /purchases/{id}`, `DELETE /purchases/{id}` — Lista (com `limit`/`offset`), detalha e remove compras.
+- `PATCH /items/{item_id}` — Reclassifica um item já salvo e opcionalmente grava regra personalizada.
 - `GET /spending/summary` — Divisão de gastos por categoria (com percentual) e por mercado.
 - `GET /products/comparison?name=...` — Compara preços de um produto entre mercados e indica o mais barato.
 - `GET /classification-rules`, `POST /classification-rules`, `DELETE /classification-rules/{id}` — Regras personalizadas de classificação por usuário.

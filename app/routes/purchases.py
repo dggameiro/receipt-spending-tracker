@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.models import Purchase, User
 from app.schemas import (
+    ItemCategoryUpdate,
     ItemResponse,
     ProductComparisonResponse,
     PurchaseDetailResponse,
@@ -18,6 +19,7 @@ from app.schemas import (
 from app.services import purchase_service
 from app.services.auth_service import get_current_user
 from app.services.qrcode_service import decode_qrcode_image
+from app.services.rate_limiter import rate_limit
 from app.services.receipt_key_service import (
     ReceiptLookupService,
     extract_access_key,
@@ -140,6 +142,7 @@ async def import_receipt_key(
     "/receipts/import-qrcode-image",
     response_model=PurchaseDetailResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit(max_requests=20, window_seconds=60))],
 )
 async def import_receipt_qrcode_image(
     file: UploadFile = File(...),
@@ -179,11 +182,15 @@ async def import_receipt_qrcode_image(
 @router.get("/purchases", response_model=list[PurchaseResponse])
 async def list_purchases(
     store: str | None = Query(default=None, description="Filter by store name"),
+    limit: int = Query(default=50, ge=1, le=200, description="Max purchases to return"),
+    offset: int = Query(default=0, ge=0, description="Number of purchases to skip"),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """List user purchases with optional store filter."""
-    purchases = await purchase_service.list_purchases(db, user_id=current_user.id, store=store)
+    """List user purchases with optional store filter and pagination."""
+    purchases = await purchase_service.list_purchases(
+        db, user_id=current_user.id, store=store, limit=limit, offset=offset
+    )
     return [_to_purchase_response(p) for p in purchases]
 
 
@@ -210,6 +217,22 @@ async def delete_purchase(
     deleted = await purchase_service.delete_purchase(db, purchase_id, user_id=current_user.id)
     if not deleted:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Purchase not found.")
+
+
+@router.patch("/items/{item_id}", response_model=ItemResponse)
+async def update_item_category(
+    item_id: int,
+    payload: ItemCategoryUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Reclassify an existing purchase item and optionally save a user rule."""
+    updated = await purchase_service.update_item_category(
+        db, item_id=item_id, user_id=current_user.id, payload=payload
+    )
+    if not updated:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Item not found.")
+    return updated
 
 
 @router.get("/spending/summary", response_model=SpendingSummaryResponse)

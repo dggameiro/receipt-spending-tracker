@@ -6,6 +6,14 @@ from sqlalchemy.pool import StaticPool
 
 from app.database import Base, get_db
 from app.main import app
+from app.services.rate_limiter import reset_rate_limiter
+
+
+@pytest.fixture(autouse=True)
+def _clear_rate_limiter():
+    reset_rate_limiter()
+    yield
+    reset_rate_limiter()
 
 
 @pytest.fixture()

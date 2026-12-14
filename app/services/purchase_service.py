@@ -9,6 +9,8 @@ from app.models import Category, ClassificationRule, Purchase, PurchaseItem, Sto
 from app.schemas import (
     ClassificationRuleResponse,
     ClassificationRulesResponse,
+    ItemCategoryUpdate,
+    ItemResponse,
     ProductComparisonResponse,
     ReceiptCreate,
     SpendingByCategory,
@@ -117,8 +119,10 @@ async def list_purchases(
     db: AsyncSession,
     user_id: int,
     store: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
 ) -> list[Purchase]:
-    """List user purchases ordered from newest to oldest."""
+    """List user purchases ordered from newest to oldest with pagination."""
     stmt = (
         select(Purchase)
         .options(joinedload(Purchase.store))
@@ -127,6 +131,7 @@ async def list_purchases(
     )
     if store:
         stmt = stmt.join(Purchase.store).where(func.lower(Store.name).contains(store.lower()))
+    stmt = stmt.limit(limit).offset(offset)
     result = await db.scalars(stmt)
     return list(result.all())
 
@@ -344,3 +349,54 @@ async def delete_classification_rule(db: AsyncSession, rule_id: int, user_id: in
     await db.delete(rule)
     await db.commit()
     return True
+
+
+async def update_item_category(
+    db: AsyncSession,
+    item_id: int,
+    user_id: int,
+    payload: ItemCategoryUpdate,
+) -> ItemResponse | None:
+    """Reclassify an existing purchase item and optionally save a user rule."""
+    item = await db.scalar(
+        select(PurchaseItem)
+        .join(PurchaseItem.purchase)
+        .where(PurchaseItem.id == item_id, Purchase.user_id == user_id)
+    )
+    if not item:
+        return None
+
+    category = await _get_or_create_category(db, payload.category)
+    item.category_id = category.id
+
+    if payload.save_rule:
+        raw_keyword = payload.keyword or item.product_name
+        normalized_keyword = normalize_text(raw_keyword)
+        if len(normalized_keyword) >= 2:
+            existing_rule = await db.scalar(
+                select(ClassificationRule).where(
+                    ClassificationRule.user_id == user_id,
+                    ClassificationRule.keyword == normalized_keyword,
+                )
+            )
+            if existing_rule:
+                existing_rule.category_id = category.id
+            else:
+                db.add(
+                    ClassificationRule(
+                        user_id=user_id,
+                        category_id=category.id,
+                        keyword=normalized_keyword,
+                    )
+                )
+
+    await db.commit()
+    await db.refresh(item)
+    return ItemResponse(
+        id=item.id,
+        product_name=item.product_name,
+        quantity=item.quantity,
+        unit_price=item.unit_price,
+        total_price=item.total_price,
+        category=category.name,
+    )

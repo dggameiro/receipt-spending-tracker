@@ -11,17 +11,27 @@ from app.services.auth_service import (
     get_current_user,
     register_user,
 )
+from app.services.rate_limiter import rate_limit
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 
-@router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/register",
+    response_model=UserResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit(max_requests=5, window_seconds=60))],
+)
 async def register(payload: UserCreate, db: AsyncSession = Depends(get_db)):
     """Register a new user account."""
     return await register_user(db, email=payload.email, password=payload.password)
 
 
-@router.post("/login", response_model=TokenResponse)
+@router.post(
+    "/login",
+    response_model=TokenResponse,
+    dependencies=[Depends(rate_limit(max_requests=10, window_seconds=60))],
+)
 async def login(payload: UserCreate, db: AsyncSession = Depends(get_db)):
     """Authenticate user credentials and return a Bearer JWT token."""
     user = await authenticate_user(db, email=payload.email, password=payload.password)

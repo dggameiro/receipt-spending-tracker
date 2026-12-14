@@ -121,3 +121,51 @@ async def test_get_and_delete_purchase(client, auth_headers):
     assert (await client.delete(f"/purchases/{purchase_id}", headers=auth_headers)).status_code == 204
     assert (await client.get(f"/purchases/{purchase_id}", headers=auth_headers)).status_code == 404
     assert (await client.delete(f"/purchases/{purchase_id}", headers=auth_headers)).status_code == 404
+
+
+async def test_pagination_and_reclassify_item(client, auth_headers):
+    for idx in range(3):
+        await client.post(
+            "/receipts",
+            json={
+                "store": f"Mercado {idx}",
+                "purchase_date": f"2026-12-0{idx + 1}",
+                "items": [{"product_name": "Produto Desconhecido XYZ", "quantity": 1, "unit_price": 10.0}],
+            },
+            headers=auth_headers,
+        )
+
+    page_1 = (await client.get("/purchases", params={"limit": 2, "offset": 0}, headers=auth_headers)).json()
+    page_2 = (await client.get("/purchases", params={"limit": 2, "offset": 2}, headers=auth_headers)).json()
+    assert len(page_1) == 2
+    assert len(page_2) == 1
+
+    # Reclassifica item e salva regra
+    det = (await client.get(f"/purchases/{page_1[0]['id']}", headers=auth_headers)).json()
+    item_id = det["items"][0]["id"]
+    assert det["items"][0]["category"] == "Outros"
+
+    upd = await client.patch(
+        f"/items/{item_id}",
+        json={"category": "Eletrônicos", "save_rule": True, "keyword": "produto desconhecido"},
+        headers=auth_headers,
+    )
+    assert upd.status_code == 200
+    assert upd.json()["category"] == "Eletrônicos"
+
+    # Próxima nota já classifica automaticamente usando a regra salva
+    nova = await client.post(
+        "/receipts",
+        json={
+            "store": "Mercado Novo",
+            "purchase_date": "2026-12-09",
+            "items": [{"product_name": "Produto Desconhecido ABC", "quantity": 1, "unit_price": 15.0}],
+        },
+        headers=auth_headers,
+    )
+    assert nova.json()["items"][0]["category"] == "Eletrônicos"
+
+    # Item inexistente -> 404
+    assert (
+        await client.patch("/items/99999", json={"category": "Outros"}, headers=auth_headers)
+    ).status_code == 404

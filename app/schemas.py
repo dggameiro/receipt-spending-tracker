@@ -138,3 +138,9 @@ class ClassificationRuleResponse(BaseModel):
 class ClassificationRulesResponse(BaseModel):
     custom: list[ClassificationRuleResponse]
     defaults: dict[str, list[str]]
+
+
+class ItemCategoryUpdate(BaseModel):
+    category: str = Field(..., min_length=1, max_length=80)
+    save_rule: bool = False
+    keyword: str | None = Field(default=None, min_length=2, max_length=100)

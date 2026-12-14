@@ -274,14 +274,44 @@ with tab_history:
             )
             col_det, col_del = st.columns(2)
             if col_det.button("Ver itens da compra"):
-                det = _api_request("GET", f"/purchases/{purchase_id}")
-                if det is not None and det.status_code == 200:
-                    st.dataframe(det.json()["items"], width="stretch")
+                st.session_state["selected_purchase_id"] = purchase_id
             if col_del.button("Excluir compra"):
                 rem = _api_request("DELETE", f"/purchases/{purchase_id}")
                 if rem is not None and rem.status_code == 204:
+                    st.session_state.pop("selected_purchase_id", None)
                     st.success(f"Compra #{purchase_id} removida.")
                     st.rerun()
+
+            if st.session_state.get("selected_purchase_id") == purchase_id:
+                det = _api_request("GET", f"/purchases/{purchase_id}")
+                if det is not None and det.status_code == 200:
+                    items = det.json()["items"]
+                    st.dataframe(items, width="stretch")
+                    if items:
+                        with st.expander("Reclassificar um item desta compra"):
+                            item_options = {
+                                i["id"]: f"#{i['id']} — {i['product_name']} ({i['category']})"
+                                for i in items
+                            }
+                            with st.form("reclassify_item_form"):
+                                item_id = st.selectbox(
+                                    "Item",
+                                    options=list(item_options.keys()),
+                                    format_func=lambda iid: item_options[iid],
+                                )
+                                new_category = st.text_input("Nova categoria", placeholder="Ex.: Mercearia")
+                                save_rule = st.checkbox("Salvar regra para próximas notas", value=True)
+                                if st.form_submit_button("Atualizar categoria"):
+                                    upd = _api_request(
+                                        "PATCH",
+                                        f"/items/{item_id}",
+                                        json={"category": new_category, "save_rule": save_rule},
+                                    )
+                                    if upd is not None and upd.status_code == 200:
+                                        st.success("Categoria atualizada!")
+                                        st.rerun()
+                                    elif upd is not None:
+                                        st.error(upd.json().get("detail", upd.text))
 
 with tab_categories:
     st.subheader("Regras personalizadas de classificação")

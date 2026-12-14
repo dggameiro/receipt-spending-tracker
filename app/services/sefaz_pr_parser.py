@@ -8,22 +8,58 @@ from fastapi import HTTPException, status
 
 from app.schemas import ItemCreate, ReceiptCreate
 
-_PR_ALLOWED_DOMAINS = (
-    "www.fazenda.pr.gov.br",
-    "fazenda.pr.gov.br",
-    "www.sped.fazenda.pr.gov.br",
-)
+SEFAZ_ALLOWED_DOMAINS: dict[str, tuple[str, ...]] = {
+    "AC": ("www.sefaznet.ac.gov.br", "sefaznet.ac.gov.br"),
+    "AL": ("nfce.sefaz.al.gov.br", "www.sefaz.al.gov.br"),
+    "AM": ("sistemas.sefaz.am.gov.br", "www.sefaz.am.gov.br"),
+    "AP": ("www.sefaz.ap.gov.br", "sefaz.ap.gov.br"),
+    "BA": ("nfe.sefaz.ba.gov.br", "nfce.sefaz.ba.gov.br", "www.sefaz.ba.gov.br"),
+    "CE": ("nfce.sefaz.ce.gov.br", "www.sefaz.ce.gov.br"),
+    "DF": ("dec.fazenda.df.gov.br", "www.fazenda.df.gov.br"),
+    "ES": ("app.sefaz.es.gov.br", "nfe.sefaz.es.gov.br", "www.sefaz.es.gov.br"),
+    "GO": ("nfeweb.sefaz.go.gov.br", "www.sefaz.go.gov.br", "nfce.economia.go.gov.br"),
+    "MA": ("www.nfce.sefaz.ma.gov.br", "nfce.sefaz.ma.gov.br", "sistemas1.sefaz.ma.gov.br"),
+    "MG": ("portalsped.fazenda.mg.gov.br", "nfce.fazenda.mg.gov.br", "www.fazenda.mg.gov.br"),
+    "MS": ("www.dfe.ms.gov.br", "dfe.ms.gov.br", "www.sefaz.ms.gov.br"),
+    "MT": ("www.sefaz.mt.gov.br", "sefaz.mt.gov.br"),
+    "PA": ("appnfc.sefa.pa.gov.br", "www.sefa.pa.gov.br"),
+    "PB": ("www.sefaz.pb.gov.br", "sefaz.pb.gov.br", "www4.sefaz.pb.gov.br"),
+    "PE": ("nfce.sefaz.pe.gov.br", "www.sefaz.pe.gov.br"),
+    "PI": ("webas.sefaz.pi.gov.br", "www.sefaz.pi.gov.br"),
+    "PR": ("www.fazenda.pr.gov.br", "fazenda.pr.gov.br", "www.sped.fazenda.pr.gov.br"),
+    "RJ": ("www4.fazenda.rj.gov.br", "consultadfe.fazenda.rj.gov.br", "www.fazenda.rj.gov.br"),
+    "RN": ("nfce.set.rn.gov.br", "www.set.rn.gov.br"),
+    "RO": ("www.nfce.sefin.ro.gov.br", "nfce.sefin.ro.gov.br"),
+    "RR": ("www.sefaz.rr.gov.br", "sefaz.rr.gov.br"),
+    "RS": ("www.sefaz.rs.gov.br", "sefaz.rs.gov.br", "nfce.sefazrs.rs.gov.br"),
+    "SC": ("sat.sef.sc.gov.br", "www.sef.sc.gov.br", "sef.sc.gov.br"),
+    "SE": ("www.nfce.sefaz.se.gov.br", "nfce.sefaz.se.gov.br"),
+    "SP": ("www.nfce.fazenda.sp.gov.br", "nfce.fazenda.sp.gov.br", "www.fazenda.sp.gov.br"),
+    "TO": ("www.sefaz.to.gov.br", "sefaz.to.gov.br"),
+}
+
+SUPPORTED_SEFAZ_STATES = frozenset(SEFAZ_ALLOWED_DOMAINS.keys())
 
 
-def validate_sefaz_pr_url(url: str) -> str:
-    """Validate that the URL belongs to official Fazenda-PR domains (SSRF prevention)."""
+def validate_sefaz_url(url: str, state: str = "PR") -> str:
+    """Validate that the URL belongs to official SEFAZ domains for the state (SSRF prevention)."""
+    allowed = SEFAZ_ALLOWED_DOMAINS.get(state.upper())
+    if not allowed:
+        raise ValueError(f"State '{state}' is not supported for SEFAZ QR Code lookup.")
+
     parsed = urlparse(url.strip())
     if parsed.scheme not in ("http", "https"):
         raise ValueError("Invalid URL scheme. Use http:// or https://.")
+
     host = (parsed.hostname or "").lower()
-    if host not in _PR_ALLOWED_DOMAINS:
-        raise ValueError(f"Domain '{host}' is not allowed for NFC-e PR lookup.")
+    if host not in allowed:
+        raise ValueError(f"Domain '{host}' is not allowed for NFC-e {state.upper()} lookup.")
     return url.strip()
+
+
+def validate_sefaz_pr_url(url: str) -> str:
+    """Validate that the URL belongs to official Fazenda-PR domains."""
+    return validate_sefaz_url(url, state="PR")
 
 
 def _parse_br_number(text: str) -> float:
@@ -31,8 +67,8 @@ def _parse_br_number(text: str) -> float:
     return float(cleaned)
 
 
-class _NfcePrHtmlParser(HTMLParser):
-    """HTML parser for the public NFC-e PR receipt layout."""
+class _NfceHtmlParser(HTMLParser):
+    """HTML parser for standard Brazilian public NFC-e DANFE pages."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -93,15 +129,18 @@ class _NfcePrHtmlParser(HTMLParser):
                 self.general_texts.append(cleaned)
 
 
-def parse_nfce_pr_html(html: str, access_key: str) -> ReceiptCreate:
-    """Extract store, CNPJ, purchase date, and items from Fazenda-PR NFC-e HTML."""
+def parse_nfce_html(html: str, access_key: str, state: str = "PR") -> ReceiptCreate:
+    """Extract store, CNPJ, purchase date, and items from public NFC-e HTML."""
     if "captcha" in html.lower() or "recaptcha" in html.lower():
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Fazenda-PR portal requested human verification (CAPTCHA). Try again or provide items manually.",
+            detail=(
+                f"SEFAZ-{state.upper()} portal requested human verification (CAPTCHA). "
+                "Try again or provide items manually."
+            ),
         )
 
-    parser = _NfcePrHtmlParser()
+    parser = _NfceHtmlParser()
     parser.feed(html)
 
     full_text = " ".join(parser.general_texts)
@@ -133,7 +172,9 @@ def parse_nfce_pr_html(html: str, access_key: str) -> ReceiptCreate:
         )
 
     if not parser.store or not items:
-        raise ValueError("Could not extract NFC-e PR receipt data from returned HTML.")
+        raise ValueError(
+            f"Could not extract NFC-e {state.upper()} receipt data from returned HTML."
+        )
 
     return ReceiptCreate(
         store=parser.store,
@@ -145,9 +186,19 @@ def parse_nfce_pr_html(html: str, access_key: str) -> ReceiptCreate:
     )
 
 
-async def fetch_nfce_pr(qrcode_url: str, access_key: str, timeout: float = 8.0) -> ReceiptCreate:
-    """Fetch public Fazenda-PR NFC-e page by QR Code URL and parse it into ReceiptCreate."""
-    safe_url = validate_sefaz_pr_url(qrcode_url)
+def parse_nfce_pr_html(html: str, access_key: str) -> ReceiptCreate:
+    """Backward-compatible wrapper for parsing Fazenda-PR NFC-e HTML."""
+    return parse_nfce_html(html, access_key=access_key, state="PR")
+
+
+async def fetch_nfce(
+    qrcode_url: str,
+    access_key: str,
+    state: str = "PR",
+    timeout: float = 8.0,
+) -> ReceiptCreate:
+    """Fetch public SEFAZ NFC-e page by QR Code URL and parse it into ReceiptCreate."""
+    safe_url = validate_sefaz_url(qrcode_url, state=state)
     try:
         async with httpx.AsyncClient(follow_redirects=True, timeout=timeout) as client:
             response = await client.get(safe_url)
@@ -155,7 +206,12 @@ async def fetch_nfce_pr(qrcode_url: str, access_key: str, timeout: float = 8.0) 
     except httpx.HTTPError as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Failed to query Fazenda-PR: {exc}",
+            detail=f"Failed to query SEFAZ-{state.upper()}: {exc}",
         ) from exc
 
-    return parse_nfce_pr_html(response.text, access_key=access_key)
+    return parse_nfce_html(response.text, access_key=access_key, state=state)
+
+
+async def fetch_nfce_pr(qrcode_url: str, access_key: str, timeout: float = 8.0) -> ReceiptCreate:
+    """Fetch public Fazenda-PR NFC-e page by QR Code URL."""
+    return await fetch_nfce(qrcode_url, access_key=access_key, state="PR", timeout=timeout)
