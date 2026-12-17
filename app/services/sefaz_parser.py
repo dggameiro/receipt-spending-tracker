@@ -99,7 +99,7 @@ class _NfceHtmlParser(HTMLParser):
                 self._current_field = "txtTit"
                 self._buffer = []
             else:
-                for cls in ("Rqtd", "RvlUnit"):
+                for cls in ("Rqtd", "RUN", "RvlUnit"):
                     if cls in classes:
                         self._current_field = cls
                         self._buffer = []
@@ -156,17 +156,23 @@ def parse_nfce_html(html: str, access_key: str, state: str = "PR") -> ReceiptCre
         month = int(access_key[4:6])
         purchase_date = date(year, month, 1)
 
+    discount_match = re.search(r"Descontos?\s*R\$:\s*([\d.,]+)", full_text, re.IGNORECASE)
+    discount = round(_parse_br_number(discount_match.group(1)), 2) if discount_match else 0.0
+
     items: list[ItemCreate] = []
     for raw in parser.raw_items:
         name = raw.get("txtTit", "").strip()
         qty_str = raw.get("Rqtd", "")
+        unit_str = raw.get("RUN", "")
         price_str = raw.get("RvlUnit", "")
         if not name or not qty_str or not price_str:
             continue
+        unit = (unit_str.split(":", 1)[-1].strip().upper() or "UN")[:20] if unit_str else "UN"
         items.append(
             ItemCreate(
                 product_name=name,
                 quantity=_parse_br_number(qty_str.split(":", 1)[-1]),
+                unit=unit,
                 unit_price=_parse_br_number(price_str.split(":", 1)[-1]),
             )
         )
@@ -182,6 +188,7 @@ def parse_nfce_html(html: str, access_key: str, state: str = "PR") -> ReceiptCre
         purchase_date=purchase_date,
         access_key=access_key,
         source="receipt",
+        discount=discount,
         items=items,
     )
 

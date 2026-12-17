@@ -1,0 +1,17 @@
+{
+  "unit_aliases": {
+    "PCE": "PC",
+    "PCT": "PC",
+    "UNID": "UN",
+    "UND": "UN"
+  },
+  "promo_prefixes": [
+    "*PRO",
+    "PRO"
+  ],
+  "promo_suffixes": [
+    "PED PROMOCAO",
+    "PROMOCAO",
+    "OFERTA"
+  ]
+}

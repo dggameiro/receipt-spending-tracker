@@ -5,7 +5,7 @@ from urllib.parse import parse_qs, urlparse
 from fastapi import HTTPException, status
 
 from app.schemas import ItemCreate, ReceiptCreate
-from app.services.sefaz_pr_parser import SUPPORTED_SEFAZ_STATES, fetch_nfce
+from app.services.sefaz_parser import SUPPORTED_SEFAZ_STATES, fetch_nfce
 
 _STATE_CODES = {
     "11": "RO", "12": "AC", "13": "AM", "14": "RR", "15": "PA", "16": "AP", "17": "TO",

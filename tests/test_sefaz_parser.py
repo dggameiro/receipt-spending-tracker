@@ -5,7 +5,7 @@ import pytest
 from fastapi import HTTPException
 
 from app.services.receipt_key_service import calculate_nf_check_digit
-from app.services.sefaz_pr_parser import (
+from app.services.sefaz_parser import (
     SUPPORTED_SEFAZ_STATES,
     parse_nfce_pr_html,
     validate_sefaz_pr_url,
@@ -27,6 +27,7 @@ SAMPLE_PR_HTML = """
         <td>
           <span class="txtTit">ARROZ PARBOILIZADO 5KG</span>
           <span class="Rqtd"><strong>Qtde.:</strong>2</span>
+          <span class="RUN"><strong>UN: </strong>UN</span>
           <span class="RvlUnit"><strong>Vl. Unit.:</strong> 24,50</span>
         </td>
       </tr>
@@ -34,6 +35,7 @@ SAMPLE_PR_HTML = """
         <td>
           <span class="txtTit">LEITE INTEGRAL 1L</span>
           <span class="Rqtd"><strong>Qtde.:</strong>3,000</span>
+          <span class="RUN"><strong>UN: </strong>LT</span>
           <span class="RvlUnit"><strong>Vl. Unit.:</strong> 5,49</span>
         </td>
       </tr>
@@ -84,8 +86,10 @@ def test_parse_nfce_pr_html_success():
     assert len(receipt.items) == 2
     assert receipt.items[0].product_name == "ARROZ PARBOILIZADO 5KG"
     assert receipt.items[0].quantity == 2.0
+    assert receipt.items[0].unit == "UN"
     assert receipt.items[0].unit_price == 24.5
     assert receipt.items[1].quantity == 3.0
+    assert receipt.items[1].unit == "LT"
     assert receipt.items[1].unit_price == 5.49
 
 
@@ -94,6 +98,17 @@ def test_parse_nfce_pr_html_txttit2():
     receipt = parse_nfce_pr_html(html_txttit2, access_key=PR_KEY)
     assert len(receipt.items) == 2
     assert receipt.items[0].product_name == "ARROZ PARBOILIZADO 5KG"
+    assert receipt.discount == 0.0
+
+
+def test_parse_nfce_pr_html_with_discount():
+    html_with_discount = SAMPLE_PR_HTML.replace(
+        '<div id="infos">',
+        '<div id="totalNota"><div id="linhaTotal"><label>Descontos R$:</label>'
+        '<span class="totalNumb">6,66</span></div></div><div id="infos">',
+    )
+    receipt = parse_nfce_pr_html(html_with_discount, access_key=PR_KEY)
+    assert receipt.discount == 6.66
 
 
 def test_parse_nfce_pr_html_detects_captcha():
@@ -117,7 +132,7 @@ async def test_import_pr_qrcode_via_api(client, auth_headers, monkeypatch):
             assert "fazenda.pr.gov.br" in url
             return SimpleNamespace(text=SAMPLE_PR_HTML, raise_for_status=lambda: None)
 
-    monkeypatch.setattr("app.services.sefaz_pr_parser.httpx.AsyncClient", FakeAsyncClient)
+    monkeypatch.setattr("app.services.sefaz_parser.httpx.AsyncClient", FakeAsyncClient)
 
     resp = await client.post(
         "/receipts/import-key",
@@ -126,6 +141,6 @@ async def test_import_pr_qrcode_via_api(client, auth_headers, monkeypatch):
     )
     assert resp.status_code == 201
     data = resp.json()
-    assert data["store"] == "SUPERMERCADO PARANA LTDA"
+    assert data["store"] == "Supermercado Parana Ltda"
     assert data["total"] == 65.47
     assert [i["category"] for i in data["items"]] == ["Mercearia", "Laticínios"]

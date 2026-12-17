@@ -1,115 +1,135 @@
 {
-  "Hortifruti": [
-    "banana",
-    "maca",
-    "tomate",
-    "cebola",
-    "batata",
-    "alface",
-    "laranja",
-    "limao",
-    "tahity",
-    "tahiti",
-    "cenoura",
-    "uva",
-    "mamao",
-    "abacate",
-    "abobrinha",
-    "alho",
-    "brocolis",
-    "morango",
-    "melancia"
-  ],
-  "Laticínios": [
-    "leite",
-    "queijo",
-    "qjo",
-    "manteiga",
-    "iogurte",
-    "iog",
-    "requeijao",
-    "creme de leite",
-    "mussarela",
-    "muss",
-    "nata"
-  ],
-  "Açougue": [
-    "carne",
-    "frango",
-    "peito de frango",
-    "pt frango",
-    "patinho",
-    "acem",
-    "alcatra",
-    "contra file",
-    "linguica",
-    "bacon",
-    "peixe",
-    "salmao",
-    "bovino",
-    "suino"
-  ],
-  "Padaria": [
-    "pao",
-    "bisnaguinha",
-    "bolo",
-    "torrada",
-    "croissant",
-    "sonho"
-  ],
-  "Bebidas": [
-    "cafe",
-    "suco",
-    "refrigerante",
-    "refrig",
-    "agua",
-    "cerveja",
-    "cerv",
-    "vinho",
-    "cha"
-  ],
-  "Limpeza": [
-    "detergente",
-    "det liq",
-    "sabao",
-    "amaciante",
-    "agua sanitaria",
-    "desinfetante",
-    "desinf",
-    "esponja",
-    "multiuso",
-    "lava roupas"
-  ],
-  "Higiene": [
-    "shampoo",
-    "shamp",
-    "condicionador",
-    "sabonete",
-    "pasta de dente",
-    "creme dental",
-    "papel higienico",
-    "papel hig",
-    "desodorante",
-    "escova dental"
-  ],
-  "Mercearia": [
-    "arroz",
-    "feijao",
-    "macarrao",
-    "oleo",
-    "azeite",
-    "vinagre",
-    "acucar",
-    "sal",
-    "farinha",
-    "molho de tomate",
-    "biscoito",
-    "bisc",
-    "tempero",
-    "paprica",
-    "pimenta",
-    "oregano",
-    "chocolate",
-    "choc"
-  ]
+  "Hortifruti": {
+    "Banana": ["banana"],
+    "Tomate": ["tomate"],
+    "Cebola": ["cebola"],
+    "Batata": ["batata"],
+    "Limão": ["limao", "tahity", "tahiti"],
+    "Laranja": ["laranja"],
+    "Maçã": ["maca"],
+    "Cenoura": ["cenoura"],
+    "Pepino": ["pepino"],
+    "Abóbora": ["abobora", "abobrinha"],
+    "Temperos Frescos": ["cebolinha", "salsinha", "alho"],
+    "Ovos": ["ovo branco", "ovo vermelho", "ovos"],
+    "Outras Frutas & Verduras": [
+      "alface",
+      "uva",
+      "mamao",
+      "abacate",
+      "brocolis",
+      "morango",
+      "melancia",
+      "cogumelo",
+      "cereja",
+      "berinjela",
+      "pessego",
+      "pera"
+    ]
+  },
+  "Laticínios": {
+    "Leite": ["leite", "lte ", "l.tirol", "zero lact"],
+    "Leite Condensado": ["leite cond"],
+    "Creme de Leite": ["creme de leite", "creme leite"],
+    "Manteiga": ["manteiga", "mant ", "mant."],
+    "Queijo": ["queijo", "qjo", "qj ", "mussarela", "muss"],
+    "Iogurte & Fermentados": ["iogurte", "iog", "requeijao", "nata", "leite ferm"]
+  },
+  "Açougue": {
+    "Bovino": ["carne", "patinho", "musculo", "contra file", "acem", "alcatra", "bov ", "bovino"],
+    "Frango": ["frango", "peito de frango", "pt frango", "isca "],
+    "Suíno & Embutidos": ["suino", "lombo suino", "linguica", "bacon"],
+    "Peixes": ["peixe", "salmao", "atum"]
+  },
+  "Padaria": {
+    "Pães": ["pao", "bisnaguinha", "torrada", "croissant"],
+    "Pão de Queijo": ["pao queijo"],
+    "Bolos & Confeitaria": ["bolo", "sonho", "panettone", "panetone"]
+  },
+  "Bebidas": {
+    "Refrigerante": [
+      "refrigerante",
+      "refrig",
+      "ref ",
+      "pepsi",
+      "coca cola",
+      "fanta",
+      "agua tonica"
+    ],
+    "Suco": ["suco", "suco natural"],
+    "Água": ["agua", "agua miner", "agua m ", "agua c g"],
+    "Café": ["cafe"],
+    "Achocolatado": ["bebida nescau", "beb lactea"],
+    "Alcoólicos": ["cerveja", "cerv", "vinho", "smirnoff", "beb ice"],
+    "Energéticos & Chá": ["energ", "isot", "powerade", "cha"]
+  },
+  "Limpeza": {
+    "Detergente": ["detergente", "det liq", "det."],
+    "Sabão & Amaciante": ["sabao", "amaciante", "lava roupas"],
+    "Desinfetantes": ["agua sanitaria", "desinfetante", "desinf", "multiuso"],
+    "Descartáveis & Esponjas": ["esponja", "filme pvc", "toalha pap"]
+  },
+  "Higiene": {
+    "Sabonete": ["sabonete", "sab liq"],
+    "Cabelo": ["shampoo", "shamp", "condicionador"],
+    "Higiene Bucal": ["pasta de dente", "creme dental", "escova dental"],
+    "Papel Higiênico": ["papel higienico", "papel hig"],
+    "Desodorante": ["desodorante"]
+  },
+  "Mercearia": {
+    "Chocolate": ["chocolate", "choc", "talento", "trento", "confeito"],
+    "Biscoitos & Doces": [
+      "biscoito",
+      "bisc",
+      "bisc leite",
+      "goiabada",
+      "bala gelatina",
+      "gelatina",
+      "gelat ",
+      "pudim"
+    ],
+    "Salgadinhos & Snacks": [
+      "salgadinho",
+      "salg ",
+      "cebolitos",
+      "fandangos",
+      "pringles",
+      "batata pringles",
+      "batata palha",
+      "amendoim",
+      "milho pipoca"
+    ],
+    "Arroz & Grãos": ["arroz", "feijao", "lentilha"],
+    "Massas": ["macarrao", "mac ", "massa ", "gnocchi"],
+    "Molhos & Conservas": [
+      "molho de tomate",
+      "molho tom",
+      "extrato tomate",
+      "tomate pelado",
+      "passata",
+      "maionese",
+      "ketchup",
+      "alcaparra",
+      "milho verde",
+      "ervilha",
+      "pepino agridoce"
+    ],
+    "Óleos & Temperos": [
+      "oleo",
+      "azeite",
+      "vinagre",
+      "vinag ",
+      "sal ",
+      "sal marinho",
+      "tempero",
+      "paprica",
+      "pimenta",
+      "oregano",
+      "louro",
+      "bicarbon"
+    ],
+    "Farinhas & Açúcar": ["acucar", "farinha", "amido", "maizena", "sagu", "ferm "],
+    "Congelados & Prontos": ["sorv", "pizza", "polenta", "batata mc cain"],
+    "Filtros": ["filtro melitta"]
+  }
 }
