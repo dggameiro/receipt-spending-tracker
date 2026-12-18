@@ -1,7 +1,9 @@
 import os
-from datetime import date
+from datetime import date, timedelta
 
+import altair as alt
 import httpx
+import pandas as pd
 import streamlit as st
 
 API_URL = os.getenv("API_URL", "http://127.0.0.1:8000")
@@ -66,6 +68,15 @@ with st.sidebar:
             st.session_state.pop("token", None)
             st.session_state.pop("user_email", None)
             st.rerun()
+        with st.expander("Excluir minha conta"):
+            confirm_delete = st.checkbox("Confirmo que quero apagar minha conta e notas")
+            if st.button("Excluir conta permanentemente", disabled=not confirm_delete):
+                del_acc = _api_request("DELETE", "/auth/me")
+                if del_acc is not None and del_acc.status_code == 204:
+                    st.session_state.pop("token", None)
+                    st.session_state.pop("user_email", None)
+                    st.success("Conta excluída.")
+                    st.rerun()
     else:
         mode = st.radio("Acesso", ["Entrar", "Criar conta"], horizontal=True)
         email = st.text_input("E-mail", placeholder="usuario@teste.com")
@@ -112,13 +123,28 @@ with tab_import:
     st.subheader("Importar nota fiscal")
     input_mode = st.radio(
         "Formato de entrada",
-        ["Imagem/Câmera do QR Code", "URL do QR Code (NFC-e)", "Texto da nota"],
+        [
+            "Imagem/Câmera do QR Code",
+            "URL do QR Code (NFC-e)",
+            "Lista de URLs (em lote)",
+            "Texto da nota",
+        ],
         horizontal=True,
     )
 
     if input_mode == "Imagem/Câmera do QR Code":
         col_cam, col_up = st.columns(2)
-        camera_photo = col_cam.camera_input("Fotografar QR Code")
+        with col_cam:
+            if not st.session_state.get("show_camera", False):
+                if st.button("📷 Abrir câmera"):
+                    st.session_state["show_camera"] = True
+                    st.rerun()
+                camera_photo = None
+            else:
+                camera_photo = st.camera_input("Fotografar QR Code")
+                if st.button("Fechar câmera"):
+                    st.session_state["show_camera"] = False
+                    st.rerun()
         uploaded_photo = col_up.file_uploader(
             "Ou enviar imagem do QR Code",
             type=["png", "jpg", "jpeg", "webp"],
@@ -184,6 +210,42 @@ with tab_import:
                         st.dataframe(data["items"], width="stretch")
                     else:
                         st.error(f"Erro ({resp.status_code}): {resp.json().get('detail', resp.text)}")
+    elif input_mode == "Lista de URLs (em lote)":
+        with st.form("import_batch_form"):
+            uploaded_txt = st.file_uploader("Enviar arquivo .txt (1 URL por linha)", type=["txt"])
+            batch_text = st.text_area(
+                "Ou cole as URLs de QR Code (uma por linha, até 50 por vez)",
+                height=180,
+                placeholder="https://www.fazenda.pr.gov.br/nfce/qrcode?p=...\nhttps://www.fazenda.pr.gov.br/nfce/qrcode?p=...",
+            )
+            simulate_batch = st.checkbox("Modo demonstração (simular itens)", value=False)
+            submitted_batch = st.form_submit_button("Importar lote")
+
+        if submitted_batch:
+            raw_content = (
+                uploaded_txt.getvalue().decode("utf-8", errors="ignore")
+                if uploaded_txt is not None
+                else batch_text
+            )
+            urls = [line.strip() for line in raw_content.splitlines() if line.strip()]
+            if not urls:
+                st.warning("Informe ao menos uma URL ou envie um arquivo .txt.")
+            else:
+                resp = _api_request(
+                    "POST",
+                    "/receipts/import-batch",
+                    json={"keys_or_urls": urls[:50], "simulate": simulate_batch},
+                )
+                if resp is not None:
+                    if resp.status_code == 200:
+                        batch = resp.json()
+                        c1, c2, c3 = st.columns(3)
+                        c1.metric("Importadas", batch["imported_count"])
+                        c2.metric("Duplicadas (puladas)", batch["skipped_count"])
+                        c3.metric("Erros", batch["error_count"])
+                        st.dataframe(batch["results"], width="stretch")
+                    else:
+                        st.error(f"Erro ({resp.status_code}): {resp.json().get('detail', resp.text)}")
     else:
         with st.form("import_text_form"):
             col1, col2 = st.columns(2)
@@ -209,37 +271,188 @@ with tab_import:
 
 with tab_summary:
     st.subheader("Divisão e monitoramento de gastos")
-    col_f1, col_f2, col_f3 = st.columns([1, 1, 1])
-    use_filter = col_f1.checkbox("Filtrar por período", value=False)
-    start_date = col_f2.date_input("Data inicial", value=date.today().replace(day=1), disabled=not use_filter)
-    end_date = col_f3.date_input("Data final", value=date.today(), disabled=not use_filter)
+    hoje = date.today()
+    col_p1, col_p2, col_p3 = st.columns([1.2, 1, 1])
+    periodo = col_p1.selectbox(
+        "Período de análise",
+        ["Últimos 90 dias", "Últimos 30 dias", "Este mês", "Personalizado", "Todo o histórico"],
+        index=0,
+    )
 
-    params = {}
-    if use_filter:
-        params["start_date"] = start_date.isoformat()
-        params["end_date"] = end_date.isoformat()
+    params: dict[str, str] = {}
+    if periodo == "Últimos 90 dias":
+        params = {"start_date": (hoje - timedelta(days=90)).isoformat(), "end_date": hoje.isoformat()}
+    elif periodo == "Últimos 30 dias":
+        params = {"start_date": (hoje - timedelta(days=30)).isoformat(), "end_date": hoje.isoformat()}
+    elif periodo == "Este mês":
+        params = {"start_date": hoje.replace(day=1).isoformat(), "end_date": hoje.isoformat()}
+    elif periodo == "Personalizado":
+        custom_start = col_p2.date_input("Data inicial", value=hoje - timedelta(days=30))
+        custom_end = col_p3.date_input("Data final", value=hoje)
+        params = {"start_date": custom_start.isoformat(), "end_date": custom_end.isoformat()}
 
     resp = _api_request("GET", "/spending/summary", params=params)
     if resp is not None and resp.status_code == 200:
         summary = resp.json()
-        st.metric("Total gasto no período", f"R$ {summary['grand_total']:.2f}")
+        m1, m2, m3 = st.columns(3)
+        m1.metric("Total gasto no período", f"R$ {summary['grand_total']:.2f}")
+        m2.metric("Compras registradas", summary["purchase_count"])
+        m3.metric("Ticket médio", f"R$ {summary['average_ticket']:.2f}")
 
-        if summary["by_category"]:
-            col_cat, col_store = st.columns(2)
-            with col_cat:
-                st.markdown("**Por categoria**")
-                st.bar_chart(
-                    {item["category"]: item["total_spent"] for item in summary["by_category"]}
-                )
-                st.dataframe(summary["by_category"], width="stretch")
-            with col_store:
-                st.markdown("**Por mercado**")
-                st.bar_chart(
-                    {item["store"]: item["total_spent"] for item in summary["by_store"]}
-                )
-                st.dataframe(summary["by_store"], width="stretch")
-        else:
+        if not summary["by_category"]:
             st.info("Nenhuma compra registrada para o período selecionado.")
+        else:
+            sub_geral, sub_tempo, sub_tipos = st.tabs(
+                ["📌 Visão Geral", "📈 Evolução Temporal", "🏷️ Por Tipo de Produto"]
+            )
+
+            with sub_geral:
+                col_cat, col_store = st.columns(2)
+                with col_cat:
+                    st.markdown("**Por categoria**")
+                    df_cat = pd.DataFrame(summary["by_category"])
+                    chart_cat = (
+                        alt.Chart(df_cat)
+                        .mark_bar(cornerRadiusTopRight=4, cornerRadiusBottomRight=4)
+                        .encode(
+                            x=alt.X("total_spent:Q", title="Total (R$)"),
+                            y=alt.Y("category:N", sort="-x", title="Categoria"),
+                            color=alt.Color("category:N", legend=None),
+                            tooltip=[
+                                alt.Tooltip("category:N", title="Categoria"),
+                                alt.Tooltip("total_spent:Q", title="Total (R$)", format=".2f"),
+                                alt.Tooltip("percentage:Q", title="Participação (%)", format=".1f"),
+                                alt.Tooltip("item_count:Q", title="Itens"),
+                            ],
+                        )
+                        .properties(height=300)
+                    )
+                    st.altair_chart(chart_cat, width="stretch")
+                    st.dataframe(df_cat, width="stretch")
+
+                with col_store:
+                    st.markdown("**Por mercado**")
+                    df_store = pd.DataFrame(summary["by_store"])
+                    chart_store = (
+                        alt.Chart(df_store)
+                        .mark_bar(cornerRadiusTopRight=4, cornerRadiusBottomRight=4)
+                        .encode(
+                            x=alt.X("total_spent:Q", title="Total (R$)"),
+                            y=alt.Y("store:N", sort="-x", title="Mercado"),
+                            tooltip=[
+                                alt.Tooltip("store:N", title="Mercado"),
+                                alt.Tooltip("total_spent:Q", title="Total (R$)", format=".2f"),
+                                alt.Tooltip("purchase_count:Q", title="Compras"),
+                            ],
+                        )
+                        .properties(height=300)
+                    )
+                    st.altair_chart(chart_store, width="stretch")
+                    st.dataframe(df_store, width="stretch")
+
+                st.divider()
+                st.markdown("**Top 10 produtos dentro de uma categoria**")
+                categories_list = [c["category"] for c in summary["by_category"]]
+                selected_category = st.selectbox("Escolha a categoria", options=categories_list)
+                resp_cat_items = _api_request(
+                    "GET", "/items", params={"category": selected_category, "limit": 500}
+                )
+                if resp_cat_items is not None and resp_cat_items.status_code == 200:
+                    cat_items = resp_cat_items.json()
+                    if cat_items:
+                        df_items = pd.DataFrame(cat_items)
+                        df_top = (
+                            df_items.groupby(["product_name", "unit"], as_index=False)
+                            .agg(
+                                total_spent=("total_price", "sum"),
+                                total_qty=("quantity", "sum"),
+                                occurrences=("id", "count"),
+                            )
+                            .sort_values("total_spent", ascending=False)
+                            .head(10)
+                        )
+                        chart_top = (
+                            alt.Chart(df_top)
+                            .mark_bar(cornerRadiusTopRight=4, cornerRadiusBottomRight=4)
+                            .encode(
+                                x=alt.X("total_spent:Q", title="Total gasto (R$)"),
+                                y=alt.Y("product_name:N", sort="-x", title="Produto"),
+                                tooltip=[
+                                    alt.Tooltip("product_name:N", title="Produto"),
+                                    alt.Tooltip("total_spent:Q", title="Total (R$)", format=".2f"),
+                                    alt.Tooltip("total_qty:Q", title="Qtd total", format=".3f"),
+                                    alt.Tooltip("unit:N", title="Unidade"),
+                                    alt.Tooltip("occurrences:Q", title="Vezes comprado"),
+                                ],
+                            )
+                            .properties(height=320)
+                        )
+                        st.altair_chart(chart_top, width="stretch")
+                        st.dataframe(df_top, width="stretch")
+
+            with sub_tempo:
+                if summary["by_day"]:
+                    st.markdown("**Evolução de gastos por dia**")
+                    df_day = pd.DataFrame(summary["by_day"])
+                    chart_day = (
+                        alt.Chart(df_day)
+                        .mark_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4)
+                        .encode(
+                            x=alt.X("purchase_date:T", title="Data"),
+                            y=alt.Y("total_spent:Q", title="Total gasto (R$)"),
+                            tooltip=[
+                                alt.Tooltip("purchase_date:T", title="Data"),
+                                alt.Tooltip("total_spent:Q", title="Total (R$)", format=".2f"),
+                                alt.Tooltip("purchase_count:Q", title="Notas no dia"),
+                            ],
+                        )
+                        .properties(height=320)
+                    )
+                    st.altair_chart(chart_day, width="stretch")
+                    st.dataframe(df_day, width="stretch")
+                else:
+                    st.info("Sem dados diários para o período selecionado.")
+
+            with sub_tipos:
+                if summary.get("by_product_type"):
+                    st.markdown("**Gastos por Tipo de Produto (Top 15)**")
+                    df_types_all = pd.DataFrame(summary["by_product_type"])
+                    df_types = df_types_all.head(15)
+                    chart_types = (
+                        alt.Chart(df_types)
+                        .mark_bar(cornerRadiusTopRight=4, cornerRadiusBottomRight=4)
+                        .encode(
+                            x=alt.X("total_spent:Q", title="Total gasto (R$)"),
+                            y=alt.Y("product_type:N", sort="-x", title="Tipo de Produto"),
+                            color=alt.Color("category:N", title="Categoria"),
+                            tooltip=[
+                                alt.Tooltip("product_type:N", title="Tipo"),
+                                alt.Tooltip("category:N", title="Categoria"),
+                                alt.Tooltip("total_spent:Q", title="Total (R$)", format=".2f"),
+                                alt.Tooltip("item_count:Q", title="Itens"),
+                            ],
+                        )
+                        .properties(height=360)
+                    )
+                    st.altair_chart(chart_types, width="stretch")
+
+                    st.divider()
+                    st.markdown("**Listar itens de um Tipo de Produto**")
+                    selected_type = st.selectbox(
+                        "Escolha o Tipo de Produto",
+                        options=df_types_all["product_type"].tolist(),
+                    )
+                    resp_type_items = _api_request(
+                        "GET", "/items", params={"product_type": selected_type, "limit": 500}
+                    )
+                    if resp_type_items is not None and resp_type_items.status_code == 200:
+                        type_items = resp_type_items.json()
+                        if type_items:
+                            st.dataframe(type_items, width="stretch")
+                        else:
+                            st.info("Nenhum item encontrado para esse tipo.")
+                else:
+                    st.info("Nenhum tipo de produto classificado ainda.")
 
 with tab_compare:
     st.subheader("Encontrar mercado mais barato por produto")
@@ -313,6 +526,25 @@ with tab_history:
                                     elif upd is not None:
                                         st.error(upd.json().get("detail", upd.text))
 
+    st.divider()
+    st.subheader("Buscar itens por categoria ou nome")
+    col_i1, col_i2 = st.columns(2)
+    filter_category = col_i1.text_input("Filtrar por categoria", placeholder="Ex.: Outros")
+    filter_product = col_i2.text_input("Filtrar por produto", placeholder="Ex.: Leite")
+    if st.button("Buscar itens"):
+        item_params = {}
+        if filter_category.strip():
+            item_params["category"] = filter_category.strip()
+        if filter_product.strip():
+            item_params["product_name"] = filter_product.strip()
+        resp_items = _api_request("GET", "/items", params=item_params)
+        if resp_items is not None and resp_items.status_code == 200:
+            found_items = resp_items.json()
+            if found_items:
+                st.dataframe(found_items, width="stretch")
+            else:
+                st.info("Nenhum item encontrado com esses filtros.")
+
 with tab_categories:
     st.subheader("Regras personalizadas de classificação")
     st.caption("Suas regras têm prioridade sobre as categorias padrão do sistema.")
@@ -359,3 +591,16 @@ with tab_categories:
         with st.expander("Ver categorias padrão do sistema"):
             for cat, keywords in rules_data["defaults"].items():
                 st.markdown(f"- **{cat}:** {', '.join(keywords)}")
+
+    st.divider()
+    st.subheader("Aplicar regras em notas já salvas")
+    only_others = st.checkbox("Reclassificar apenas itens em 'Outros'", value=True)
+    if st.button("Reclassificar itens com regras atuais"):
+        resp_rec = _api_request(
+            "POST", "/purchases/reclassify", params={"only_others": only_others}
+        )
+        if resp_rec is not None and resp_rec.status_code == 200:
+            rec_data = resp_rec.json()
+            st.success(
+                f"{rec_data['updated_count']} de {rec_data['checked_count']} itens reclassificados!"
+            )
