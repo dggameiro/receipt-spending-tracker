@@ -6,7 +6,7 @@ import pytest
 
 from app.services.qrcode_service import decode_qrcode_image
 from app.services.receipt_key_service import calculate_nf_check_digit
-from tests.test_sefaz_pr import SAMPLE_PR_HTML
+from tests.test_sefaz_parser import SAMPLE_PR_HTML
 
 PR_KEY_BASE = "4126121234567800019065001000001234100001234"
 PR_KEY = PR_KEY_BASE + calculate_nf_check_digit(PR_KEY_BASE)
@@ -56,7 +56,7 @@ async def test_import_qrcode_image_endpoint(client, auth_headers, monkeypatch):
             assert "fazenda.pr.gov.br" in url
             return SimpleNamespace(text=SAMPLE_PR_HTML, raise_for_status=lambda: None)
 
-    monkeypatch.setattr("app.services.sefaz_pr_parser.httpx.AsyncClient", FakeAsyncClient)
+    monkeypatch.setattr("app.services.sefaz_parser.httpx.AsyncClient", FakeAsyncClient)
 
     url = f"https://www.fazenda.pr.gov.br/nfce/qrcode?p={PR_KEY}|2|1|1|HASH123"
     png_bytes = _generate_qr_png(url)
@@ -68,7 +68,7 @@ async def test_import_qrcode_image_endpoint(client, auth_headers, monkeypatch):
     )
     assert resp.status_code == 201
     data = resp.json()
-    assert data["store"] == "SUPERMERCADO PARANA LTDA"
+    assert data["store"] == "Supermercado Parana Ltda"
     assert data["access_key"] == PR_KEY
     assert data["total"] == 65.47
 

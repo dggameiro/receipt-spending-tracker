@@ -70,6 +70,7 @@ class Purchase(Base):
     purchase_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     access_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
     source: Mapped[str] = mapped_column(String(30), nullable=False, default="receipt")
+    discount: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     total: Mapped[float] = mapped_column(Float, nullable=False)
 
     user: Mapped["User"] = relationship("User", back_populates="purchases")
@@ -95,7 +96,9 @@ class PurchaseItem(Base):
     )
     category_id: Mapped[int] = mapped_column(ForeignKey("categories.id"), nullable=False)
     product_name: Mapped[str] = mapped_column(String(150), nullable=False, index=True)
+    product_type: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
     quantity: Mapped[float] = mapped_column(Float, nullable=False)
+    unit: Mapped[str] = mapped_column(String(20), nullable=False, default="UN")
     unit_price: Mapped[float] = mapped_column(Float, nullable=False)
     total_price: Mapped[float] = mapped_column(Float, nullable=False)
 

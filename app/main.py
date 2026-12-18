@@ -5,15 +5,19 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.database import init_db
+from app.database import AsyncSessionLocal, init_db
 from app.routes.auth import router as auth_router
 from app.routes.purchases import router as purchases_router
 from app.routes.rules import router as rules_router
+from app.seed import seed_database
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     await init_db()
+    if os.getenv("AUTO_SEED_DEMO", "false").strip().lower() in ("1", "true", "yes"):
+        async with AsyncSessionLocal() as db:
+            await seed_database(db)
     yield
 
 

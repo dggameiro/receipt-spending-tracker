@@ -53,3 +53,19 @@ async def update_password(
         new_password=payload.new_password,
     )
     return {"detail": "Password updated successfully."}
+
+
+@router.get("/me", response_model=UserResponse)
+async def get_me(current_user: User = Depends(get_current_user)):
+    """Return the authenticated user's profile."""
+    return current_user
+
+
+@router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_me(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Delete the authenticated user and all associated data."""
+    await db.delete(current_user)
+    await db.commit()

@@ -129,3 +129,24 @@ async def test_auth_rate_limiting(client):
         json={"email": "rate5@teste.com", "password": "password-123"},
     )
     assert blocked.status_code == 429
+
+
+async def test_get_and_delete_me(client, auth_headers):
+    me = await client.get("/auth/me", headers=auth_headers)
+    assert me.status_code == 200
+    assert me.json()["email"] == "usuario@teste.com"
+
+    # Cria compra vinculada
+    await client.post(
+        "/receipts",
+        json={
+            "store": "Mercado Me",
+            "purchase_date": "2026-12-10",
+            "items": [{"product_name": "Arroz", "quantity": 1, "unit_price": 20.0}],
+        },
+        headers=auth_headers,
+    )
+
+    assert (await client.delete("/auth/me", headers=auth_headers)).status_code == 204
+    # Token antigo não funciona mais após exclusão
+    assert (await client.get("/auth/me", headers=auth_headers)).status_code == 401

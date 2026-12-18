@@ -11,9 +11,12 @@ from app.schemas import (
     ProductComparisonResponse,
     PurchaseDetailResponse,
     PurchaseResponse,
+    ReceiptBatchImport,
+    ReceiptBatchResponse,
     ReceiptCreate,
     ReceiptKeyImport,
     ReceiptTextImport,
+    ReclassifyResponse,
     SpendingSummaryResponse,
 )
 from app.services import purchase_service
@@ -40,6 +43,7 @@ def _to_purchase_response(purchase: Purchase) -> PurchaseResponse:
         purchase_date=purchase.purchase_date,
         access_key=purchase.access_key,
         source=purchase.source,
+        discount=purchase.discount,
         total=purchase.total,
     )
 
@@ -52,12 +56,15 @@ def _to_purchase_detail_response(purchase: Purchase) -> PurchaseDetailResponse:
         purchase_date=purchase.purchase_date,
         access_key=purchase.access_key,
         source=purchase.source,
+        discount=purchase.discount,
         total=purchase.total,
         items=[
             ItemResponse(
                 id=item.id,
                 product_name=item.product_name,
+                product_type=item.product_type,
                 quantity=item.quantity,
+                unit=item.unit,
                 unit_price=item.unit_price,
                 total_price=item.total_price,
                 category=item.category.name,
@@ -106,6 +113,27 @@ async def import_receipt_text(
 
 
 @router.post(
+    "/receipts/import-batch",
+    response_model=ReceiptBatchResponse,
+    dependencies=[Depends(rate_limit(max_requests=10, window_seconds=60))],
+)
+async def import_receipts_batch(
+    payload: ReceiptBatchImport,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    lookup_service: ReceiptLookupService = Depends(get_receipt_lookup_service),
+):
+    """Import up to 50 access keys or NFC-e QR Code URLs in a single request."""
+    return await purchase_service.import_receipts_batch(
+        db,
+        keys_or_urls=payload.keys_or_urls,
+        user_id=current_user.id,
+        lookup_service=lookup_service,
+        simulate=payload.simulate,
+    )
+
+
+@router.post(
     "/receipts/import-key",
     response_model=PurchaseDetailResponse,
     status_code=status.HTTP_201_CREATED,
@@ -136,6 +164,27 @@ async def import_receipt_key(
 
     purchase = await purchase_service.register_purchase(db, receipt, user_id=current_user.id)
     return _to_purchase_detail_response(purchase)
+
+
+@router.post(
+    "/receipts/import-batch",
+    response_model=ReceiptBatchResponse,
+    dependencies=[Depends(rate_limit(max_requests=10, window_seconds=60))],
+)
+async def import_receipts_batch(
+    payload: ReceiptBatchImport,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    lookup_service: ReceiptLookupService = Depends(get_receipt_lookup_service),
+):
+    """Import up to 50 access keys or NFC-e QR Code URLs in a single request."""
+    return await purchase_service.import_receipts_batch(
+        db,
+        keys_or_urls=payload.keys_or_urls,
+        user_id=current_user.id,
+        lookup_service=lookup_service,
+        simulate=payload.simulate,
+    )
 
 
 @router.post(
@@ -179,6 +228,27 @@ async def import_receipt_qrcode_image(
     return _to_purchase_detail_response(purchase)
 
 
+@router.post(
+    "/receipts/import-batch",
+    response_model=ReceiptBatchResponse,
+    dependencies=[Depends(rate_limit(max_requests=10, window_seconds=60))],
+)
+async def import_receipts_batch(
+    payload: ReceiptBatchImport,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    lookup_service: ReceiptLookupService = Depends(get_receipt_lookup_service),
+):
+    """Import up to 50 access keys or NFC-e QR Code URLs in a single request."""
+    return await purchase_service.import_receipts_batch(
+        db,
+        keys_or_urls=payload.keys_or_urls,
+        user_id=current_user.id,
+        lookup_service=lookup_service,
+        simulate=payload.simulate,
+    )
+
+
 @router.get("/purchases", response_model=list[PurchaseResponse])
 async def list_purchases(
     store: str | None = Query(default=None, description="Filter by store name"),
@@ -217,6 +287,43 @@ async def delete_purchase(
     deleted = await purchase_service.delete_purchase(db, purchase_id, user_id=current_user.id)
     if not deleted:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Purchase not found.")
+
+
+@router.get("/items", response_model=list[ItemResponse])
+async def list_items(
+    category: str | None = Query(default=None, description="Filter by category name"),
+    product_type: str | None = Query(default=None, description="Filter by product type"),
+    product_name: str | None = Query(default=None, description="Filter by product name"),
+    limit: int = Query(default=100, ge=1, le=500, description="Max items to return"),
+    offset: int = Query(default=0, ge=0, description="Number of items to skip"),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """List user purchase items with optional category, product type, and name filters."""
+    return await purchase_service.list_items(
+        db,
+        user_id=current_user.id,
+        category=category,
+        product_type=product_type,
+        product_name=product_name,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.post("/purchases/reclassify", response_model=ReclassifyResponse)
+async def reclassify_purchases(
+    only_others: bool = Query(
+        default=True,
+        description="When true, reclassify only items currently in 'Outros'",
+    ),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Re-run automatic classification on saved items for the authenticated user."""
+    return await purchase_service.reclassify_user_items(
+        db, user_id=current_user.id, only_others=only_others
+    )
 
 
 @router.patch("/items/{item_id}", response_model=ItemResponse)

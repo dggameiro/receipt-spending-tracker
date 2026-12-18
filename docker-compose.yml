@@ -22,6 +22,7 @@ services:
       - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-tracker}:${POSTGRES_PASSWORD:-tracker123}@postgres:5432/${POSTGRES_DB:-receipt_tracker}
       - SECRET_KEY=${SECRET_KEY:-dev-secret-key-alterar-em-producao}
       - TOKEN_EXPIRATION_SECONDS=${TOKEN_EXPIRATION_SECONDS:-3600}
+      - AUTO_SEED_DEMO=${AUTO_SEED_DEMO:-true}
     depends_on:
       postgres:
         condition: service_healthy

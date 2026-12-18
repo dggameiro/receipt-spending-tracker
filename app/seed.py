@@ -11,7 +11,7 @@ from app.schemas import ItemCreate, ReceiptCreate
 from app.services.auth_service import register_user
 from app.services.purchase_service import register_purchase
 
-SEED_EMAIL = "usuario@teste.com"
+SEED_EMAIL = "demo@teste.com"
 SEED_PASSWORD = os.getenv("SEED_USER_PASSWORD", "senha123")
 
 
